@@ -4,21 +4,25 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PelenError } from "../../../src/ai/errors.js";
+import { detectEnvIn } from "../../../src/ai/env.js";
 import { openCodeAuthFile } from "../../../src/ai/fs/index.js";
 import {
   anthropic,
   createRuntimeProvider,
   custom,
+  gemini,
   lmstudio,
   openai,
   openaiCompatible,
   opencodeGo,
 } from "../../../src/ai/providers/index.js";
-import { resolveCredential } from "../../../src/ai/providers/credentials.js";
+import { describeMissingCredential, resolveCredential } from "../../../src/ai/providers/credentials.js";
 import type { StreamEvent, Transport } from "../../../src/ai/types.js";
 
 const MANAGED_ENV_KEYS = [
   "ANTHROPIC_API_KEY",
+  "GEMINI_API_KEY",
+  "GOOGLE_API_KEY",
   "HOME",
   "OPENAI_API_KEY",
   "OPENCODE_API_KEY",
@@ -28,6 +32,8 @@ const MANAGED_ENV_KEYS = [
 
 const CREDENTIAL_ENV_KEYS = new Set<string>([
   "ANTHROPIC_API_KEY",
+  "GEMINI_API_KEY",
+  "GOOGLE_API_KEY",
   "HOME",
   "OPENAI_API_KEY",
   "OPENCODE_API_KEY",
@@ -374,6 +380,180 @@ describe("resolveCredential", () => {
     });
   });
 
+  describe("gemini", () => {
+    it("prefers apiKey, then GEMINI_API_KEY, then GOOGLE_API_KEY, then the Credential Source", async () => {
+      const source = vi.fn(async () => "from-source");
+
+      await expect(
+        resolveCredential(
+          gemini({
+            defaultModel: "gemini-4-hydrogen",
+            apiKey: "  explicit-key  ",
+            credentialSource: source,
+          }),
+          { env: { GEMINI_API_KEY: "env-gemini", GOOGLE_API_KEY: "env-google" } },
+        ),
+      ).resolves.toBe("explicit-key");
+      expect(source).not.toHaveBeenCalled();
+
+      await expect(
+        resolveCredential(gemini({ defaultModel: "gemini-4-hydrogen", credentialSource: source }), {
+          env: { GEMINI_API_KEY: "  env-gemini  ", GOOGLE_API_KEY: "env-google" },
+        }),
+      ).resolves.toBe("env-gemini");
+      expect(source).not.toHaveBeenCalled();
+
+      await expect(
+        resolveCredential(gemini({ defaultModel: "gemini-4-hydrogen", credentialSource: source }), {
+          env: { GOOGLE_API_KEY: "  env-google  " },
+        }),
+      ).resolves.toBe("env-google");
+      expect(source).not.toHaveBeenCalled();
+
+      await expect(
+        resolveCredential(gemini({ defaultModel: "gemini-4-hydrogen", credentialSource: source }), {
+          env: {},
+        }),
+      ).resolves.toBe("from-source");
+
+      await expect(
+        resolveCredential(gemini({ defaultModel: "gemini-4-hydrogen" }), { env: {} }),
+      ).resolves.toBeUndefined();
+    });
+
+    it("treats a blank apiKey and a blank GEMINI_API_KEY as missing", async () => {
+      await expect(
+        resolveCredential(gemini({ defaultModel: "gemini-4-hydrogen", apiKey: "   " }), {
+          env: { GEMINI_API_KEY: " ", GOOGLE_API_KEY: "env-google" },
+        }),
+      ).resolves.toBe("env-google");
+    });
+
+    it("lets an explicit provider env override the router env", async () => {
+      const source = vi.fn(async () => "from-source");
+
+      // A provider Env Source wins outright: the router's GEMINI_API_KEY and
+      // GOOGLE_API_KEY are never consulted.
+      await expect(
+        resolveCredential(
+          gemini({ defaultModel: "gemini-4-hydrogen", env: {}, credentialSource: source }),
+          { env: { GEMINI_API_KEY: "router-gemini", GOOGLE_API_KEY: "router-google" } },
+        ),
+      ).resolves.toBe("from-source");
+      expect(source).toHaveBeenCalledWith({ provider: "gemini", kind: "gemini", env: {} });
+
+      // A provider env with only GOOGLE_API_KEY never sees the router's GEMINI_API_KEY.
+      await expect(
+        resolveCredential(
+          gemini({ defaultModel: "gemini-4-hydrogen", env: { GOOGLE_API_KEY: "provider-google" } }),
+          { env: { GEMINI_API_KEY: "router-gemini" } },
+        ),
+      ).resolves.toBe("provider-google");
+    });
+
+    it("never falls back to the ambient environment with an explicit Env Source", async () => {
+      await withEnv(
+        { GEMINI_API_KEY: "ambient-gemini", GOOGLE_API_KEY: "ambient-google" },
+        async () => {
+          await expect(
+            resolveCredential(gemini({ defaultModel: "gemini-4-hydrogen" }), { env: {} }),
+          ).resolves.toBeUndefined();
+          await expect(
+            resolveCredential(gemini({ defaultModel: "gemini-4-hydrogen" })),
+          ).resolves.toBe("ambient-gemini");
+        },
+      );
+    });
+
+    it("treats throwing, rejecting, and blank Credential Sources as missing without leaking messages", async () => {
+      const throwing = (): string => {
+        throw new Error("vault down sk-test-leak");
+      };
+      const rejecting = async (): Promise<string> => {
+        throw new Error("vault down sk-test-leak");
+      };
+
+      for (const credentialSource of [throwing, rejecting, () => "   "]) {
+        await expect(
+          resolveCredential(gemini({ defaultModel: "gemini-4-hydrogen", credentialSource }), {
+            env: {},
+          }),
+        ).resolves.toBeUndefined();
+      }
+
+      const hint = describeMissingCredential(
+        gemini({ defaultModel: "gemini-4-hydrogen", credentialSource: throwing }),
+        { env: {} },
+      );
+      expect(hint).toBeDefined();
+      expect(hint).not.toContain("vault down");
+      expect(hint).not.toContain("sk-test-leak");
+    });
+
+    it("passes the provider id, kind and Env Source to the Credential Source", async () => {
+      const source = vi.fn(async () => "from-source");
+      const env = { GEMINI_API_KEY: undefined, GOOGLE_API_KEY: undefined };
+
+      await expect(
+        resolveCredential(
+          gemini({ id: "google", defaultModel: "gemini-4-hydrogen", credentialSource: source }),
+          { env },
+        ),
+      ).resolves.toBe("from-source");
+
+      expect(source).toHaveBeenCalledWith({ provider: "google", kind: "gemini", env });
+    });
+
+    it("describes missing credentials by source name only", () => {
+      const hint = describeMissingCredential(gemini({ defaultModel: "gemini-4-hydrogen" }), {
+        env: {},
+      });
+      expect(hint).toBeDefined();
+      expect(hint).toContain("apiKey");
+      expect(hint).toContain("GEMINI_API_KEY");
+      expect(hint).toContain("GOOGLE_API_KEY");
+      expect(hint).toContain("credentialSource");
+
+      const withSource = describeMissingCredential(
+        gemini({ defaultModel: "gemini-4-hydrogen", credentialSource: () => undefined }),
+        { env: {} },
+      );
+      expect(withSource).toContain("the configured credentialSource");
+
+      const detected = describeMissingCredential(gemini({ defaultModel: "gemini-4-hydrogen" }));
+      expect(detected).toContain("the detected runtime environment");
+    });
+
+    it("suggests --allow-env for denied Gemini environment reads", () => {
+      const denied = {
+        Deno: {
+          env: {
+            get(): string | undefined {
+              throw new Error("PermissionDenied");
+            },
+          },
+        },
+      };
+      const allowed = { Deno: { env: { get: (): string | undefined => undefined } } };
+
+      try {
+        expect(detectEnvIn(denied, "GEMINI_API_KEY")).toBeUndefined();
+        expect(detectEnvIn(denied, "GOOGLE_API_KEY")).toBeUndefined();
+
+        const hint = describeMissingCredential(gemini({ defaultModel: "gemini-4-hydrogen" }));
+        expect(hint).toMatch(/--allow-env[^\n]*GEMINI_API_KEY/);
+        expect(hint).toMatch(/--allow-env[^\n]*GOOGLE_API_KEY/);
+        // An explicit Env Source never gets the Deno suffix.
+        expect(
+          describeMissingCredential(gemini({ defaultModel: "gemini-4-hydrogen" }), { env: {} }),
+        ).not.toContain("--allow-env");
+      } finally {
+        detectEnvIn(allowed, "GEMINI_API_KEY");
+        detectEnvIn(allowed, "GOOGLE_API_KEY");
+      }
+    });
+  });
+
   describe("local providers", () => {
     it("uses an explicit compatible key", async () => {
       await expect(
@@ -451,6 +631,7 @@ describe("resolveCredential", () => {
         opencodeGo({ defaultModel: "deepseek-v4.1-flash" });
         openai({ defaultModel: "gpt-test" });
         anthropic({ defaultModel: "claude-test" });
+        gemini({ defaultModel: "gemini-4-hydrogen" });
         openaiCompatible({ defaultModel: "local-model", baseURL: "http://127.0.0.1:1234/v1" });
         lmstudio({ defaultModel: "local-model" });
         custom({ id: "custom-provider", defaultModel: "custom-model", transport });

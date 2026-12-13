@@ -1,6 +1,6 @@
 import { providerId } from "../config.js";
 import { PelenError } from "../errors.js";
-import type { OpenCodeGoConfig, Protocol } from "../types.js";
+import type { OpenCodeGoConfig, OpenCodeGoProtocol } from "../types.js";
 
 export const DEFAULT_OPENCODE_GO_OPENAI_BASE_URL = "https://opencode.ai/inference/go/openai/v1";
 export const DEFAULT_OPENCODE_GO_ANTHROPIC_BASE_URL =
@@ -22,12 +22,19 @@ function stripProviderPrefix(model: string, id: string): string {
   return model;
 }
 
+function assertOpenCodeGoProtocol(protocol: unknown): OpenCodeGoProtocol {
+  if (protocol === "openai-chat" || protocol === "anthropic-messages") {
+    return protocol;
+  }
+  throw new PelenError("configuration");
+}
+
 function lookupExplicitProtocol(
-  protocols: Readonly<Record<string, Protocol>> | undefined,
+  protocols: OpenCodeGoConfig["protocols"],
   model: string,
   bareModel: string,
   id: string,
-): Protocol | undefined {
+): OpenCodeGoProtocol | undefined {
   if (protocols === undefined) {
     return undefined;
   }
@@ -35,7 +42,7 @@ function lookupExplicitProtocol(
   const candidates = [model, bareModel, `${id}/${bareModel}`, `opencode-go/${bareModel}`];
   for (const key of candidates) {
     if (Object.hasOwn(protocols, key)) {
-      return protocols[key];
+      return assertOpenCodeGoProtocol(protocols[key]);
     }
   }
 
@@ -47,7 +54,7 @@ function lookupCatalogProtocol(
   model: string,
   bareModel: string,
   id: string,
-): Protocol | undefined {
+): OpenCodeGoProtocol | undefined {
   if (models === undefined) {
     return undefined;
   }
@@ -57,7 +64,7 @@ function lookupCatalogProtocol(
     models.find(
       (entry) => stripProviderPrefix(entry.id, id) === bareModel && entry.protocol !== undefined,
     );
-  return match?.protocol;
+  return match?.protocol !== undefined ? assertOpenCodeGoProtocol(match.protocol) : undefined;
 }
 
 /**
@@ -93,7 +100,10 @@ export function opencodeGo(config: Omit<OpenCodeGoConfig, "kind">): OpenCodeGoCo
   };
 }
 
-export function resolveOpenCodeProtocol(config: OpenCodeGoConfig, model: string): Protocol {
+export function resolveOpenCodeProtocol(
+  config: OpenCodeGoConfig,
+  model: string,
+): OpenCodeGoProtocol {
   const id = providerId(config);
   const bareModel = stripProviderPrefix(model, id);
 

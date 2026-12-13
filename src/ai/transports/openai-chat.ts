@@ -70,11 +70,18 @@ export interface OpenAIChatTransportOptions {
   onRateLimits?: (rateLimits: ProviderRateLimits) => void;
 }
 
-const TRANSPORT_BLOCKED_HEADERS = new Set(["authorization", "x-api-key", "api-key", "__proto__"]);
+const TRANSPORT_BLOCKED_HEADERS = new Set([
+  "authorization",
+  "x-api-key",
+  "api-key",
+  "x-goog-api-key",
+  "__proto__",
+]);
 const REQUEST_BLOCKED_HEADERS = new Set([
   "authorization",
   "x-api-key",
   "api-key",
+  "x-goog-api-key",
   "x-opencode-session",
   "__proto__",
 ]);

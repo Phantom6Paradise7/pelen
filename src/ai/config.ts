@@ -5,6 +5,7 @@ import type {
   CooldownStore,
   ModelDefinition,
   ModelMatcher,
+  OpenCodeGoProtocol,
   ProviderConfig,
   ProviderId,
   RouterConfig,
@@ -20,7 +21,12 @@ import type {
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 
-const RESERVED_HEADERS = new Set(["authorization", "x-api-key", "x-opencode-session"]);
+const RESERVED_HEADERS = new Set([
+  "authorization",
+  "x-api-key",
+  "x-goog-api-key",
+  "x-opencode-session",
+]);
 
 export const DEFAULT_ROUTING_POLICY: RoutingPolicy = {
   fallbackOn: ["rate_limited", "provider_unavailable", "timeout"],
@@ -312,6 +318,35 @@ function assertNonNegativeFinite(value: number): void {
   }
 }
 
+function isOpenCodeGoProtocol(value: unknown): value is OpenCodeGoProtocol {
+  return value === "openai-chat" || value === "anthropic-messages";
+}
+
+function assertValidHttpBaseURL(baseURL: unknown): void {
+  if (typeof baseURL !== "string") {
+    throw new PelenError("configuration");
+  }
+  const trimmed = baseURL.trim();
+  if (trimmed.length === 0 || trimmed.includes("?") || trimmed.includes("#")) {
+    throw new PelenError("configuration");
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new PelenError("configuration");
+  }
+  if (
+    (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+    parsed.username.length > 0 ||
+    parsed.password.length > 0 ||
+    parsed.search.length > 0 ||
+    parsed.hash.length > 0
+  ) {
+    throw new PelenError("configuration");
+  }
+}
+
 function normalizePolicy(partial?: Partial<RoutingPolicy>): RoutingPolicy {
   const policy: RoutingPolicy = {
     fallbackOn:
@@ -388,6 +423,23 @@ export function normalizeConfig(config: RouterConfig): NormalizedRouterConfig {
       throw new PelenError("configuration", { hint: AUTH_FILE_MIGRATION_HINT });
     }
 
+    if (provider.kind === "opencode-go") {
+      if (provider.protocols !== undefined) {
+        for (const protocol of Object.values(provider.protocols)) {
+          if (!isOpenCodeGoProtocol(protocol)) {
+            throw new PelenError("configuration");
+          }
+        }
+      }
+      if (provider.models !== undefined) {
+        for (const model of provider.models) {
+          if (model.protocol !== undefined && !isOpenCodeGoProtocol(model.protocol)) {
+            throw new PelenError("configuration");
+          }
+        }
+      }
+    }
+
     if (typeof provider.defaultModel !== "string" || provider.defaultModel.trim().length === 0) {
       throw new PelenError("configuration");
     }
@@ -405,6 +457,19 @@ export function normalizeConfig(config: RouterConfig): NormalizedRouterConfig {
       (typeof provider.baseURL !== "string" || provider.baseURL.trim().length === 0)
     ) {
       throw new PelenError("configuration");
+    }
+
+    if (provider.kind === "gemini") {
+      if (provider.baseURL !== undefined) {
+        assertValidHttpBaseURL(provider.baseURL);
+      }
+      if (provider.models !== undefined) {
+        for (const model of provider.models) {
+          if (model.protocol !== undefined && model.protocol !== "google-gemini") {
+            throw new PelenError("configuration");
+          }
+        }
+      }
     }
 
     normalizedProviders.push({

@@ -9,17 +9,23 @@ import {
 } from "../../src/ai/config.js";
 import type { NormalizedRouterConfig } from "../../src/ai/config.js";
 import { PelenError } from "../../src/ai/errors.js";
-import { createRouter, opencodeGo } from "../../src/ai/index.js";
+import { createRouter, gemini, opencodeGo } from "../../src/ai/index.js";
+import { AnthropicMessagesTransport } from "../../src/ai/transports/anthropic-messages.js";
+import { OpenAIChatTransport } from "../../src/ai/transports/openai-chat.js";
 import type {
   ModelDefinition,
   ModelMatcher,
+  OpenCodeGoConfig,
   ProviderConfig,
+  Route,
   RouterConfig,
   RouterHooks,
   StreamEvent,
   Transport,
 } from "../../src/ai/types.js";
 import { inspectableCooldownStore } from "../../src/testing/stores.js";
+import { createRecordingFetch } from "./helpers/fetch.js";
+import type { RecordedRequest, SyntheticResponse } from "./helpers/fetch.js";
 
 async function* emptyStream(): AsyncGenerator<StreamEvent> {
   yield* [] as StreamEvent[];
@@ -225,6 +231,16 @@ describe("mergeHeaders", () => {
 
     expect(merged).toEqual({ "x-safe": "yes" });
   });
+
+  it("strips x-goog-api-key case-insensitively from every header shape", () => {
+    const merged = mergeHeaders(
+      { "X-Goog-Api-Key": "secret-1", "X-Benign": "keep-1" },
+      { "x-GOOG-api-key": "secret-2", "x-benign-2": "keep-2" },
+      new Headers({ "x-goog-api-key": "secret-3" }),
+    );
+
+    expect(merged).toEqual({ "x-benign": "keep-1", "x-benign-2": "keep-2" });
+  });
 });
 
 describe("normalizeConfig", () => {
@@ -342,6 +358,185 @@ describe("normalizeConfig", () => {
 
   it.each(invalidConfigs)("rejects %s with a configuration error", (_name, config) => {
     expectConfigurationError(config);
+  });
+});
+
+describe("gemini config validation", () => {
+  const validBaseURLs = [
+    undefined,
+    "https://generativelanguage.googleapis.com/v1beta/",
+    "https://proxy.example/custom/v1beta",
+    "http://localhost:8080/v1beta",
+  ] as const;
+
+  it.each(validBaseURLs)("accepts the gemini base URL %j", (baseURL) => {
+    const normalized = normalizeConfig({
+      providers: [
+        gemini({
+          defaultModel: "gemini-4-hydrogen",
+          ...(baseURL === undefined ? {} : { baseURL }),
+        }),
+      ],
+    });
+
+    expect(normalized.providers).toHaveLength(1);
+    expect(effectiveLadder(normalized)).toEqual(["gemini"]);
+  });
+
+  const invalidBaseURLs = [
+    "",
+    "  ",
+    "relative/path",
+    "ftp://example.test/v1beta",
+    "https://user:pass@example.test/v1beta",
+    "https://example.test/v1beta?key=canary",
+    "https://example.test/v1beta#part",
+  ] as const;
+
+  it.each(invalidBaseURLs)("rejects the gemini base URL %j", (baseURL) => {
+    expectConfigurationError({
+      providers: [gemini({ defaultModel: "gemini-4-hydrogen", baseURL })],
+    });
+  });
+
+  it.each(["openai-chat", "anthropic-messages"] as const)(
+    "rejects the gemini model protocol %s",
+    (protocol) => {
+      expectConfigurationError({
+        providers: [
+          gemini({
+            defaultModel: "gemini-4-hydrogen",
+            models: [{ id: "gemini-4-hydrogen", protocol }],
+          }),
+        ],
+      });
+    },
+  );
+
+  it("accepts the google-gemini model protocol and an omitted protocol", () => {
+    for (const models of [
+      [{ id: "gemini-4-hydrogen", protocol: "google-gemini" as const }],
+      [{ id: "gemini-4-hydrogen" }],
+    ]) {
+      const normalized = normalizeConfig({
+        providers: [gemini({ defaultModel: "gemini-4-hydrogen", models })],
+      });
+      expect(normalized.providers).toHaveLength(1);
+    }
+  });
+
+  it("rejects google-gemini protocols on opencode-go", () => {
+    expectConfigurationError({
+      providers: [
+        opencodeGo({
+          defaultModel: "deepseek-v4.1-flash",
+          protocols: {
+            "deepseek-v4.1-flash": "google-gemini",
+          } as unknown as OpenCodeGoConfig["protocols"],
+        }),
+      ],
+    });
+
+    expectConfigurationError({
+      providers: [
+        opencodeGo({
+          defaultModel: "deepseek-v4.1-flash",
+          models: [{ id: "deepseek-v4.1-flash", protocol: "google-gemini" }],
+        }),
+      ],
+    });
+  });
+});
+
+describe("x-goog-api-key transport isolation", () => {
+  const openaiRoute: Route = { provider: "openai", model: "gpt-test" };
+  const anthropicRoute: Route = { provider: "anthropic", model: "claude-test" };
+
+  function requestAt(requests: readonly RecordedRequest[], index: number): RecordedRequest {
+    const request = requests[index];
+    if (request === undefined) {
+      throw new Error(`missing recorded request at index ${index}`);
+    }
+    return request;
+  }
+
+  function chatCompletionResponse(): SyntheticResponse {
+    return {
+      json: {
+        id: "chatcmpl-test",
+        object: "chat.completion",
+        created: 1,
+        model: "gpt-test",
+        choices: [
+          {
+            index: 0,
+            message: { role: "assistant", content: "Hello" },
+            finish_reason: "stop",
+          },
+        ],
+        usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+      },
+    };
+  }
+
+  function anthropicMessageResponse(): SyntheticResponse {
+    return {
+      json: {
+        id: "msg_test",
+        type: "message",
+        role: "assistant",
+        model: "claude-test",
+        content: [{ type: "text", text: "Hello" }],
+        stop_reason: "end_turn",
+        usage: { input_tokens: 1, output_tokens: 1 },
+      },
+    };
+  }
+
+  it("strips x-goog-api-key from OpenAI Chat default and request headers", async () => {
+    const recording = createRecordingFetch([chatCompletionResponse()]);
+    const transport = new OpenAIChatTransport({
+      apiKey: "openai-key",
+      baseURL: "https://openai.invalid/v1",
+      headers: { "X-Goog-Api-Key": "leak-default", "x-benign": "keep" },
+      fetch: recording.fetch,
+    });
+
+    await transport.complete({
+      route: openaiRoute,
+      request: { messages: [{ role: "user", content: "hi" }] },
+      signal: new AbortController().signal,
+      headers: { "x-GOOG-api-key": "leak-request", "x-request-benign": "keep-request" },
+    });
+
+    const headers = requestAt(recording.requests, 0).headers;
+    expect(headers["x-goog-api-key"]).toBeUndefined();
+    expect(headers["x-benign"]).toBe("keep");
+    expect(headers["x-request-benign"]).toBe("keep-request");
+    expect(headers.authorization).toBe("Bearer openai-key");
+  });
+
+  it("strips x-goog-api-key from Anthropic Messages default and request headers", async () => {
+    const recording = createRecordingFetch([anthropicMessageResponse()]);
+    const transport = new AnthropicMessagesTransport({
+      apiKey: "anthropic-key",
+      baseURL: "https://anthropic.invalid/v1",
+      headers: { "X-Goog-Api-Key": "leak-default", "x-benign": "keep" },
+      fetch: recording.fetch,
+    });
+
+    await transport.complete({
+      route: anthropicRoute,
+      request: { messages: [{ role: "user", content: "hi" }] },
+      signal: new AbortController().signal,
+      headers: { "x-goog-api-key": "leak-request", "x-request-benign": "keep-request" },
+    });
+
+    const headers = requestAt(recording.requests, 0).headers;
+    expect(headers["x-goog-api-key"]).toBeUndefined();
+    expect(headers["x-benign"]).toBe("keep");
+    expect(headers["x-request-benign"]).toBe("keep-request");
+    expect(headers["x-api-key"]).toBe("anthropic-key");
   });
 });
 

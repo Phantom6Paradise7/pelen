@@ -183,6 +183,26 @@ describe("resolveOpenCodeProtocol", () => {
     expect(resolveOpenCodeProtocol(config, "work-go/claude-test")).toBe("openai-chat");
     expect(resolveOpenCodeProtocol(config, "opencode-go/claude-test")).toBe("openai-chat");
   });
+
+  it("rejects the google-gemini protocol in mappings and the model catalog", () => {
+    const fromProtocols = opencodeGo({
+      defaultModel: "deepseek-v4.1-flash",
+      protocols: {
+        "deepseek-v4.1-flash": "google-gemini",
+      } as unknown as OpenCodeGoConfig["protocols"],
+    });
+    expect(() => resolveOpenCodeProtocol(fromProtocols, "deepseek-v4.1-flash")).toThrow(
+      expect.objectContaining({ code: "configuration" }),
+    );
+
+    const fromModels = opencodeGo({
+      defaultModel: "deepseek-v4.1-flash",
+      models: [{ id: "deepseek-v4.1-flash", protocol: "google-gemini" }],
+    });
+    expect(() => resolveOpenCodeProtocol(fromModels, "deepseek-v4.1-flash")).toThrow(
+      expect.objectContaining({ code: "configuration" }),
+    );
+  });
 });
 
 describe("opencode go runtime transport", () => {

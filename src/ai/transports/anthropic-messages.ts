@@ -46,6 +46,7 @@ const TRANSPORT_BLOCKED_HEADERS = new Set([
   "authorization",
   "x-api-key",
   "api-key",
+  "x-goog-api-key",
   "anthropic-version",
   "__proto__",
 ]);
@@ -54,6 +55,7 @@ const REQUEST_BLOCKED_HEADERS = new Set([
   "authorization",
   "x-api-key",
   "api-key",
+  "x-goog-api-key",
   "anthropic-version",
   "x-opencode-session",
   "__proto__",

@@ -12,12 +12,14 @@ function nonEmpty(value: unknown): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-/** Environment variables read for keyed providers. */
+/** Environment variables read for single-variable keyed providers. */
 export const CREDENTIAL_ENV_VARS = {
   "opencode-go": "OPENCODE_API_KEY",
   openai: "OPENAI_API_KEY",
   anthropic: "ANTHROPIC_API_KEY",
 } as const;
+
+const GEMINI_CREDENTIAL_ENV_VARS = ["GEMINI_API_KEY", "GOOGLE_API_KEY"] as const;
 
 /** @internal Options for {@link resolveCredential}. */
 export interface ResolveCredentialOptions {
@@ -72,6 +74,14 @@ export async function resolveCredential(
         LOCAL_PLACEHOLDER_KEY
       );
 
+    case "gemini":
+      return (
+        nonEmpty(config.apiKey) ??
+        readEnv("GEMINI_API_KEY", env) ??
+        readEnv("GOOGLE_API_KEY", env) ??
+        (await fromCredentialSource(config, env))
+      );
+
     case "opencode-go":
     case "openai":
     case "anthropic":
@@ -91,19 +101,28 @@ export function describeMissingCredential(
   config: ProviderConfig,
   options?: ResolveCredentialOptions,
 ): string | undefined {
-  if (config.kind !== "openai" && config.kind !== "anthropic" && config.kind !== "opencode-go") {
+  if (
+    config.kind !== "openai" &&
+    config.kind !== "anthropic" &&
+    config.kind !== "opencode-go" &&
+    config.kind !== "gemini"
+  ) {
     return undefined;
   }
   const env = config.env ?? options?.env;
-  const variable = CREDENTIAL_ENV_VARS[config.kind];
+  const variables: readonly string[] =
+    config.kind === "gemini" ? GEMINI_CREDENTIAL_ENV_VARS : [CREDENTIAL_ENV_VARS[config.kind]];
   const envLabel = env === undefined ? "detected runtime environment" : "explicit Env Source";
   const sourceLabel =
     config.credentialSource === undefined
       ? "no credentialSource is configured"
       : "the configured credentialSource";
-  let hint = `Checked apiKey, the ${envLabel} (${variable}) and ${sourceLabel}.`;
-  if (env === undefined && envAccessDenied(variable)) {
-    hint += ` Deno denied environment access; run with --allow-env=${variable}.`;
+  let hint = `Checked apiKey, the ${envLabel} (${variables.join(", ")}) and ${sourceLabel}.`;
+  if (env === undefined) {
+    const denied = variables.filter((variable) => envAccessDenied(variable));
+    if (denied.length > 0) {
+      hint += ` Deno denied environment access; run with --allow-env=${denied.join(",")}.`;
+    }
   }
   if (config.kind === "opencode-go" && config.credentialSource === undefined) {
     hint +=
