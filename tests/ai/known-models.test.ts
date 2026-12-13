@@ -17,7 +17,7 @@ import {
 } from "../../src/ai/models.js";
 import { DEFAULT_MODEL_PRICING } from "../../src/ai/usage/pricing.js";
 
-const ids = (provider: "openai" | "anthropic" | "opencode-go", lifecycle?: "current" | "deprecated" | "retired") =>
+const ids = (provider: "openai" | "anthropic" | "opencode-go" | "gemini", lifecycle?: "current" | "deprecated" | "retired") =>
   listKnownModels({ provider, ...(lifecycle ? { lifecycle } : {}) }).map((m) => m.id);
 
 describe("Known Models", () => {
@@ -46,9 +46,16 @@ describe("Known Models", () => {
       "minimax-m3", "qwen3.8-max", "qwen3.8-flash", "mimo-v2.6-pro", "hy4-flash", "gpt-6-luna", "claude-haiku-5-5",
     ]);
     expect(ids("opencode-go", "deprecated")).toEqual(["glm-5", "glm-5.2"]);
+    expect(ids("gemini", "current")).toEqual([
+      "gemini-4-carbon", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash",
+    ]);
+    expect(ids("gemini", "deprecated")).toEqual([
+      "gemini-4-argon", "gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash",
+    ]);
     expect(Object.keys(KNOWN_MODELS.openai)).toHaveLength(15);
     expect(Object.keys(KNOWN_MODELS.anthropic)).toHaveLength(28);
     expect(Object.keys(KNOWN_MODELS["opencode-go"])).toHaveLength(16);
+    expect(Object.keys(KNOWN_MODELS.gemini)).toHaveLength(9);
   });
 
   it("gives every non-current entry a current replacement and well-formed dates", () => {
@@ -74,6 +81,7 @@ describe("Known Models", () => {
     });
     expect(getKnownModel("anthropic", "claude-opus-4-5")).toMatchObject({ lifecycle: "deprecated", retiresOn: "2027-01-22", replacement: "claude-opus-5-5" });
     expect(getKnownModel("opencode-go", "opencode-go/glm-5")).toMatchObject({ lifecycle: "deprecated", replacement: "glm-5.4" });
+    expect(getKnownModel("gemini", "gemini/gemini-4-argon")).toMatchObject({ lifecycle: "deprecated", replacement: "gemini-4-carbon", retiresOn: "2026-12-15" });
     expect(getKnownModel("openai", "nope")).toBeUndefined();
     expect(getKnownModel("nope", "gpt-6-luna")).toBeUndefined();
     expect(getKnownModel("openai", "toString")).toBeUndefined();
@@ -83,15 +91,17 @@ describe("Known Models", () => {
     expect(isCurrentModelId("openai", "gpt-6-luna")).toBe(true);
     expect(isCurrentModelId("openai", "gpt-4o-mini")).toBe(false);
     expect(isCurrentModelId("openai", "my-finetune")).toBe(false);
-    expect(listKnownModels({ lifecycle: ["deprecated", "retired"] })).toHaveLength(23);
+    expect(listKnownModels({ lifecycle: ["deprecated", "retired"] })).toHaveLength(28);
   });
 
   it("is deep-frozen", () => {
     expect(Object.isFrozen(KNOWN_MODELS)).toBe(true);
     expect(Object.isFrozen(KNOWN_MODELS.openai)).toBe(true);
     expect(Object.isFrozen(KNOWN_MODELS.openai["gpt-6-luna"])).toBe(true);
+    expect(Object.isFrozen(KNOWN_MODELS.gemini)).toBe(true);
     expect(Object.isFrozen(listKnownModels())).toBe(true);
     expect(Object.isFrozen(KNOWN_MODEL_PATTERNS.openai)).toBe(true);
+    expect(Object.isFrozen(KNOWN_MODEL_PATTERNS.gemini)).toBe(true);
   });
 
   it("has patterns that fully match every known ID and ignore custom IDs", () => {
@@ -118,6 +128,33 @@ describe("Known Models", () => {
 
   it("covers every provider table in lookups", () => {
     expect(new Set(listKnownModels().map((model) => model.provider))).toEqual(new Set(Object.keys(KNOWN_MODELS)));
+  });
+
+  it("recognizes Gemini model IDs and ignores provider names", () => {
+    const matched = (text: string) =>
+      KNOWN_MODEL_PATTERNS.gemini.map((pattern) => pattern.exec(text)).filter((match) => match !== null).sort((a, b) => a.index - b.index || b[0].length - a[0].length)[0]?.[0];
+    expect(matched("gemini-4-hydrogen")).toBe("gemini-4-hydrogen");
+    expect(matched("gemini-3.8-flash")).toBe("gemini-3.8-flash");
+    expect(matched("Use gemini-3.5-flash.")).toBe("gemini-3.5-flash");
+    expect(matched("google-gemini")).toBeUndefined();
+    expect(matched("gemini-*")).toBeUndefined();
+  });
+
+  it.each([
+    ["gemini-4-hydrogen", { inputPerMillionUsd: 1.5, outputPerMillionUsd: 7.5, cachedInputPerMillionUsd: 0.075 }],
+    ["gemini-3.8-flash", { inputPerMillionUsd: 1.5, outputPerMillionUsd: 7.5, cachedInputPerMillionUsd: 0.15 }],
+    ["gemini-3.5-flash", { inputPerMillionUsd: 1.5, outputPerMillionUsd: 9, cachedInputPerMillionUsd: 0.15 }],
+    ["gemini-4-argon", { inputPerMillionUsd: 4, outputPerMillionUsd: 20, cachedInputPerMillionUsd: 0.2 }],
+    ["gemini-2.5-pro", { inputPerMillionUsd: 1.25, outputPerMillionUsd: 10 }],
+    ["gemini-2.5-flash", { inputPerMillionUsd: 0.3, outputPerMillionUsd: 2.5 }],
+    ["gemini-2.5-flash-lite", { inputPerMillionUsd: 0.1, outputPerMillionUsd: 0.4, cachedInputPerMillionUsd: 0.01 }],
+  ])("prices %s at its paid-tier rates", (id, expected) => {
+    expect(DEFAULT_MODEL_PRICING[id]).toEqual(expected);
+  });
+
+  it("does not invent prices for unpriced Gemini models", () => {
+    expect(DEFAULT_MODEL_PRICING["gemini-4-carbon"]).toBeUndefined();
+    expect(DEFAULT_MODEL_PRICING["gemini-2.0-flash"]).toBeUndefined();
   });
 
   it("names only Known Models in DEFAULT_MODEL_PRICING", () => {
@@ -157,6 +194,12 @@ describe("Known Models", () => {
     expectTypeOf<"claude-sonnet-4-5">().not.toMatchTypeOf<CurrentModelId<"anthropic">>();
     expectTypeOf<"gpt-6-luna">().toMatchTypeOf<CurrentModelId<"opencode-go">>();
     expectTypeOf<"my-finetune">().toMatchTypeOf<ModelId<"openai">>();
+    expectTypeOf<CurrentModelId<"gemini">>().toEqualTypeOf<
+      "gemini-4-carbon" | "gemini-4-hydrogen" | "gemini-3.8-flash" | "gemini-3.5-flash"
+    >();
+    expectTypeOf<"gemini-4-argon">().toMatchTypeOf<KnownModelId<"gemini">>();
+    expectTypeOf<"gemini-4-argon">().not.toMatchTypeOf<CurrentModelId<"gemini">>();
+    expectTypeOf<"gemini-custom-preview">().toMatchTypeOf<ModelId<"gemini">>();
     expectTypeOf<ModelId>().toMatchTypeOf<string>();
   });
 });

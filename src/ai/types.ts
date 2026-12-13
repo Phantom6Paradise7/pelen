@@ -17,9 +17,14 @@ import type {
 export type ProviderId = string;
 
 /**
- * Wire Protocol a Transport speaks: OpenAI Chat Completions or Anthropic Messages.
+ * Wire Protocol supported by OpenCode Go: OpenAI Chat Completions or Anthropic Messages.
  */
-export type Protocol = "openai-chat" | "anthropic-messages";
+export type OpenCodeGoProtocol = "openai-chat" | "anthropic-messages";
+
+/**
+ * Wire Protocol a Transport speaks: OpenAI Chat Completions, Anthropic Messages or Google Gemini.
+ */
+export type Protocol = OpenCodeGoProtocol | "google-gemini";
 
 /**
  * Machine-readable failure category carried by every {@link PelenError}.
@@ -623,7 +628,7 @@ export interface OpenCodeGoConfig extends SharedProviderConfig {
    * @default undefined — Protocols come from `models`, else `claude-*` Models use
    * `anthropic-messages` and all others `openai-chat`.
    */
-  protocols?: Readonly<Record<string, Protocol>>;
+  protocols?: Readonly<Record<string, OpenCodeGoProtocol>>;
   /**
    * Whether a Model without an explicit Protocol fails instead of being inferred from its name.
    * @default false
@@ -677,6 +682,26 @@ export interface AnthropicConfig extends SharedProviderConfig {
 }
 
 /**
+ * Config for the Google Gemini Provider, created by {@link gemini}.
+ */
+export interface GeminiConfig extends SharedProviderConfig {
+  /** Provider kind discriminant. */
+  readonly kind: "gemini";
+  /** Model used when a request names none. Completes current Gemini Known Model IDs; any string is accepted. */
+  readonly defaultModel: ModelId<"gemini">;
+  /**
+   * Google Gemini API key.
+   * @default undefined — use `GEMINI_API_KEY` or `GOOGLE_API_KEY` from the Env Source, then `credentialSource`.
+   */
+  readonly apiKey?: string;
+  /**
+   * API base URL.
+   * @default "https://generativelanguage.googleapis.com/v1beta"
+   */
+  readonly baseURL?: string;
+}
+
+/**
  * Config for an OpenAI-compatible server, created by {@link openaiCompatible} or {@link lmstudio}.
  */
 export interface CompatibleConfig extends SharedProviderConfig {
@@ -710,6 +735,7 @@ export type ProviderConfig =
   | OpenCodeGoConfig
   | OpenAIConfig
   | AnthropicConfig
+  | GeminiConfig
   | CompatibleConfig
   | CustomProviderConfig;
 
@@ -1022,6 +1048,24 @@ export interface ToolDefinition {
 }
 
 /**
+ * Server-side replay metadata attached to a {@link ToolCall} emitted by Google Gemini.
+ */
+export interface GeminiToolCallMetadata {
+  /** Opaque thought signature echoed when replaying a Gemini tool-call turn. */
+  readonly thoughtSignature?: string;
+  /** Wire-level function call ID returned by Gemini, when distinct from {@link ToolCall.id}. */
+  readonly wireId?: string;
+}
+
+/**
+ * Provider-specific server-side replay metadata attached to a {@link ToolCall}.
+ */
+export interface ToolCallProviderMetadata {
+  /** Google Gemini tool-call replay metadata. */
+  readonly gemini?: GeminiToolCallMetadata;
+}
+
+/**
  * Tool call emitted by the Model.
  */
 export interface ToolCall {
@@ -1031,6 +1075,8 @@ export interface ToolCall {
   name: string;
   /** Tool arguments as a JSON string, not yet parsed or validated. */
   arguments: string;
+  /** Optional provider-specific metadata preserved for multi-turn tool replay. */
+  readonly providerMetadata?: ToolCallProviderMetadata;
 }
 
 /**

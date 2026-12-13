@@ -77,7 +77,16 @@ export function pelen(config?: RouterConfig): RouterBuilder | Router {
 }
 
 export { createRouter };
-export { opencodeGo, openai, anthropic, openaiCompatible, lmstudio, custom } from "./providers/index.js";
+export {
+  DEFAULT_GEMINI_BASE_URL,
+  opencodeGo,
+  openai,
+  anthropic,
+  gemini,
+  openaiCompatible,
+  lmstudio,
+  custom,
+} from "./providers/index.js";
 export { PELEN_VERSION, PELEN_USER_AGENT } from "./providers/opencode-go.js";
 export { memoryCooldownStore } from "./cooldowns/index.js";
 export type { MemoryCooldownStoreOptions } from "./cooldowns/index.js";
@@ -173,6 +182,7 @@ export {
 export type {
   AnthropicKnownModels,
   CurrentModelId,
+  GeminiKnownModels,
   KnownModel,
   KnownModelEntry,
   KnownModelId,

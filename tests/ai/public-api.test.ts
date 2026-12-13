@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 
+import * as ai from "../../src/ai/index.js";
 import {
   anthropic,
   createRouter,
   custom,
+  gemini,
   pelen,
   PelenError,
   lmstudio,
@@ -14,6 +16,7 @@ import {
   opencodeGo,
   RoutesExhaustedError,
 } from "../../src/ai/index.js";
+import * as root from "../../src/index.js";
 import type { ModelMatcher, ProviderConfig, Router, RouterConfig } from "../../src/ai/index.js";
 import { fakeTransport } from "./helpers/fake-transport.js";
 
@@ -87,6 +90,7 @@ describe("public api", () => {
       opencodeGo,
       openai,
       anthropic,
+      gemini,
       openaiCompatible,
       lmstudio,
       custom,
@@ -105,6 +109,15 @@ describe("public api", () => {
       ModelNotAllowedError,
     );
     expect(new RoutesExhaustedError([])).toBeInstanceOf(RoutesExhaustedError);
+  });
+
+  it("exposes the Gemini factory and default base URL from the AI and root entry points", () => {
+    expect(ai.DEFAULT_GEMINI_BASE_URL).toBe(
+      "https://generativelanguage.googleapis.com/v1beta",
+    );
+    expect(root.gemini).toBe(ai.gemini);
+    expect(root.DEFAULT_GEMINI_BASE_URL).toBe(ai.DEFAULT_GEMINI_BASE_URL);
+    expect(ai).not.toHaveProperty("GoogleGeminiTransport");
   });
 
   it("isolates a built router from later builder and provider-list mutations", async () => {

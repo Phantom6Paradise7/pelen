@@ -8,8 +8,12 @@ import type {
   CompletionRequest,
   ContentPart,
   FinishReason,
+  GeminiConfig,
+  GeminiToolCallMetadata,
   JsonSchema,
   Message,
+  OpenCodeGoConfig,
+  OpenCodeGoProtocol,
   Protocol,
   ProviderConfig,
   ResponseFormat,
@@ -20,6 +24,7 @@ import type {
   StructuredMode,
   StructuredSchema,
   ToolCall,
+  ToolCallProviderMetadata,
   Transport,
   TransportRequest,
   Usage,
@@ -38,13 +43,16 @@ describe("types module", () => {
 describe("ProviderConfig", () => {
   it("is a discriminated union over kind", () => {
     expectTypeOf<ProviderConfig["kind"]>().toEqualTypeOf<
-      "opencode-go" | "openai" | "anthropic" | "openai-compatible" | "custom"
+      "opencode-go" | "openai" | "anthropic" | "gemini" | "openai-compatible" | "custom"
     >();
     expectTypeOf<ProviderConfig["defaultModel"]>().toEqualTypeOf<string>();
 
     type OpenCodeGo = Extract<ProviderConfig, { kind: "opencode-go" }>;
+    expectTypeOf<OpenCodeGoConfig["protocols"]>().toEqualTypeOf<
+      Readonly<Record<string, OpenCodeGoProtocol>> | undefined
+    >();
     expectTypeOf<OpenCodeGo["protocols"]>().toEqualTypeOf<
-      Readonly<Record<string, Protocol>> | undefined
+      Readonly<Record<string, OpenCodeGoProtocol>> | undefined
     >();
 
     type OpenAI = Extract<ProviderConfig, { kind: "openai" }>;
@@ -52,6 +60,10 @@ describe("ProviderConfig", () => {
 
     type Anthropic = Extract<ProviderConfig, { kind: "anthropic" }>;
     expectTypeOf<Anthropic["anthropicVersion"]>().toEqualTypeOf<string | undefined>();
+
+    type Gemini = Extract<ProviderConfig, { kind: "gemini" }>;
+    expectTypeOf<Gemini>().toEqualTypeOf<GeminiConfig>();
+    expectTypeOf<Gemini["baseURL"]>().toEqualTypeOf<string | undefined>();
 
     type Compatible = Extract<ProviderConfig, { kind: "openai-compatible" }>;
     expectTypeOf<Compatible["baseURL"]>().toEqualTypeOf<string>();
@@ -62,7 +74,24 @@ describe("ProviderConfig", () => {
   });
 
   it("only admits the documented protocol identifiers", () => {
-    expectTypeOf<Protocol>().toEqualTypeOf<"openai-chat" | "anthropic-messages">();
+    expectTypeOf<Protocol>().toEqualTypeOf<
+      "openai-chat" | "anthropic-messages" | "google-gemini"
+    >();
+    expectTypeOf<OpenCodeGoProtocol>().toEqualTypeOf<"openai-chat" | "anthropic-messages">();
+    expectTypeOf<"google-gemini">().not.toMatchTypeOf<OpenCodeGoProtocol>();
+  });
+});
+
+describe("ToolCall", () => {
+  it("carries optional server-side provider metadata for replay", () => {
+    expectTypeOf<ToolCall["providerMetadata"]>().toEqualTypeOf<
+      ToolCallProviderMetadata | undefined
+    >();
+    expectTypeOf<ToolCallProviderMetadata["gemini"]>().toEqualTypeOf<
+      GeminiToolCallMetadata | undefined
+    >();
+    expectTypeOf<GeminiToolCallMetadata["thoughtSignature"]>().toEqualTypeOf<string | undefined>();
+    expectTypeOf<GeminiToolCallMetadata["wireId"]>().toEqualTypeOf<string | undefined>();
   });
 });
 

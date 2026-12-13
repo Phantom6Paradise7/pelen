@@ -238,6 +238,43 @@ export interface OpenCodeGoKnownModels {
   readonly "glm-5.2": KnownModelEntry<"deprecated">;
 }
 
+/** Google Gemini model IDs with their pelen lifecycle. */
+export interface GeminiKnownModels {
+  /** Gemini 4 Carbon, flagship reasoning model. */
+  readonly "gemini-4-carbon": KnownModelEntry<"current">;
+  /** Gemini 4 Hydrogen, fast general-purpose and coding model. */
+  readonly "gemini-4-hydrogen": KnownModelEntry<"current">;
+  /** Gemini 3.8 Flash, 1M-context workhorse model. */
+  readonly "gemini-3.8-flash": KnownModelEntry<"current">;
+  /** Gemini 3.5 Flash. */
+  readonly "gemini-3.5-flash": KnownModelEntry<"current">;
+  /**
+   * Gemini 4 Argon lifecycle metadata.
+   * @deprecated Use `gemini-4-carbon`. Retires 2026-12-15.
+   */
+  readonly "gemini-4-argon": KnownModelEntry<"deprecated">;
+  /**
+   * Gemini 2.5 Pro lifecycle metadata.
+   * @deprecated Use `gemini-4-carbon`.
+   */
+  readonly "gemini-2.5-pro": KnownModelEntry<"deprecated">;
+  /**
+   * Gemini 2.5 Flash lifecycle metadata.
+   * @deprecated Use `gemini-4-hydrogen`.
+   */
+  readonly "gemini-2.5-flash": KnownModelEntry<"deprecated">;
+  /**
+   * Gemini 2.5 Flash Lite lifecycle metadata.
+   * @deprecated Use `gemini-3.8-flash`.
+   */
+  readonly "gemini-2.5-flash-lite": KnownModelEntry<"deprecated">;
+  /**
+   * Gemini 2.0 Flash lifecycle metadata.
+   * @deprecated Use `gemini-3.8-flash`.
+   */
+  readonly "gemini-2.0-flash": KnownModelEntry<"deprecated">;
+}
+
 /** Shape of {@link KNOWN_MODELS}: one lifecycle table per provider kind. */
 export interface KnownModelsTable {
   /** OpenAI (`openai()` provider). */
@@ -246,6 +283,8 @@ export interface KnownModelsTable {
   readonly anthropic: AnthropicKnownModels;
   /** OpenCode Go (`opencodeGo()` provider). */
   readonly "opencode-go": OpenCodeGoKnownModels;
+  /** Google Gemini (`gemini()` provider). */
+  readonly gemini: GeminiKnownModels;
 }
 
 /** Provider kinds that have a Known Models table. */
@@ -349,6 +388,18 @@ const OPENCODE_GO: OpenCodeGoKnownModels = {
   "glm-5.2": { lifecycle: "deprecated", label: "GLM 5.2", family: "glm", replacement: "glm-5.4" },
 };
 
+const GEMINI: GeminiKnownModels = {
+  "gemini-4-carbon": { lifecycle: "current", label: "Gemini 4 Carbon", family: "gemini-4", note: "Flagship reasoning." },
+  "gemini-4-hydrogen": { lifecycle: "current", label: "Gemini 4 Hydrogen", family: "gemini-4", note: "Fast general-purpose and coding." },
+  "gemini-3.8-flash": { lifecycle: "current", label: "Gemini 3.8 Flash", family: "gemini-3", note: "1M-context workhorse." },
+  "gemini-3.5-flash": { lifecycle: "current", label: "Gemini 3.5 Flash", family: "gemini-3" },
+  "gemini-4-argon": { lifecycle: "deprecated", label: "Gemini 4 Argon", family: "gemini-4", replacement: "gemini-4-carbon", retiresOn: "2026-12-15" },
+  "gemini-2.5-pro": { lifecycle: "deprecated", label: "Gemini 2.5 Pro", family: "gemini-2.5", replacement: "gemini-4-carbon" },
+  "gemini-2.5-flash": { lifecycle: "deprecated", label: "Gemini 2.5 Flash", family: "gemini-2.5", replacement: "gemini-4-hydrogen" },
+  "gemini-2.5-flash-lite": { lifecycle: "deprecated", label: "Gemini 2.5 Flash Lite", family: "gemini-2.5", replacement: "gemini-3.8-flash" },
+  "gemini-2.0-flash": { lifecycle: "deprecated", label: "Gemini 2.0 Flash", family: "gemini-2.0", replacement: "gemini-3.8-flash" },
+};
+
 function deepFreeze<T>(value: T): T {
   if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
     Object.freeze(value);
@@ -369,7 +420,7 @@ function deepFreeze<T>(value: T): T {
  * console.log(luna.lifecycle); // "current"
  * ```
  */
-export const KNOWN_MODELS: KnownModelsTable = deepFreeze({ openai: OPENAI, anthropic: ANTHROPIC, "opencode-go": OPENCODE_GO });
+export const KNOWN_MODELS: KnownModelsTable = deepFreeze({ openai: OPENAI, anthropic: ANTHROPIC, "opencode-go": OPENCODE_GO, gemini: GEMINI });
 
 /** Provider kinds in KNOWN_MODELS key order; derived so a new provider table can never be skipped. */
 const PROVIDERS: readonly KnownModelProvider[] = Object.freeze(Object.keys(KNOWN_MODELS) as KnownModelProvider[]);
@@ -394,6 +445,7 @@ export const KNOWN_MODEL_PATTERNS: Readonly<Record<KnownModelProvider, readonly 
     /\bglm-\d(?:[\w.-]*\w)?/, /\bdeepseek-[\w.-]*\w/, /\bkimi-[\w.-]*\w/, /\bhy\d+-[\w.-]*\w/,
     /\bqwen\d(?:[\w.-]*\w)?/, /\bminimax-m\d(?:[\w.-]*\w)?/, /\bmimo-v\d(?:[\w.-]*\w)?/,
   ]),
+  gemini: Object.freeze([/\bgemini-\d(?:[\w.-]*\w)?/]),
 });
 
 const ALL: readonly KnownModel[] = Object.freeze(
@@ -429,7 +481,7 @@ export function getKnownModel(provider: string, id: string): KnownModel | undefi
  * A leading `"<known provider>/"` prefix is ignored.
  *
  * @param id - Model ID, optionally prefixed with a Known Model provider.
- * @returns Matching entries in provider order (`openai`, `anthropic`, `opencode-go`); empty when unknown.
+ * @returns Matching entries in provider order (`openai`, `anthropic`, `opencode-go`, `gemini`); empty when unknown.
  * @example
  * ```ts
  * import { findKnownModels } from "@pelen/kit/ai";

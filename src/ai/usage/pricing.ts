@@ -3,7 +3,7 @@ import type { ModelPricing, ProviderPricingTable } from "./types.js";
 const ONE_MILLION = 1_000_000;
 
 /**
- * Built-in prices for common OpenAI and Anthropic Models, used for usage cost estimates.
+ * Built-in prices for common OpenAI, Anthropic and Google Gemini Models, used for usage cost estimates.
  *
  * @remarks Frozen. Keys are exact Model IDs; Models missing from the table are estimated at `0`.
  * Pass {@link RouterConfig.pricing} to add or override entries.
@@ -80,6 +80,40 @@ export const DEFAULT_MODEL_PRICING: ProviderPricingTable = Object.freeze({
     inputPerMillionUsd: 15,
     outputPerMillionUsd: 75,
     cachedInputPerMillionUsd: 1.5,
+  }),
+  // Google Gemini
+  "gemini-4-hydrogen": Object.freeze({
+    inputPerMillionUsd: 1.5,
+    outputPerMillionUsd: 7.5,
+    cachedInputPerMillionUsd: 0.075,
+  }),
+  "gemini-3.8-flash": Object.freeze({
+    inputPerMillionUsd: 1.5,
+    outputPerMillionUsd: 7.5,
+    cachedInputPerMillionUsd: 0.15,
+  }),
+  "gemini-3.5-flash": Object.freeze({
+    inputPerMillionUsd: 1.5,
+    outputPerMillionUsd: 9,
+    cachedInputPerMillionUsd: 0.15,
+  }),
+  "gemini-4-argon": Object.freeze({
+    inputPerMillionUsd: 4,
+    outputPerMillionUsd: 20,
+    cachedInputPerMillionUsd: 0.2,
+  }),
+  "gemini-2.5-pro": Object.freeze({
+    inputPerMillionUsd: 1.25,
+    outputPerMillionUsd: 10,
+  }),
+  "gemini-2.5-flash": Object.freeze({
+    inputPerMillionUsd: 0.3,
+    outputPerMillionUsd: 2.5,
+  }),
+  "gemini-2.5-flash-lite": Object.freeze({
+    inputPerMillionUsd: 0.1,
+    outputPerMillionUsd: 0.4,
+    cachedInputPerMillionUsd: 0.01,
   }),
 });
 

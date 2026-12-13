@@ -9,6 +9,7 @@ import { DEFAULT_ANTHROPIC_BASE_URL, anthropic } from "./anthropic.js";
 import { DEFAULT_LMSTUDIO_BASE_URL, lmstudio, openaiCompatible } from "./compatible.js";
 import { describeMissingCredential, resolveCredential } from "./credentials.js";
 import { custom } from "./custom.js";
+import { DEFAULT_GEMINI_BASE_URL, gemini } from "./gemini.js";
 import { DEFAULT_OPENAI_BASE_URL, openai } from "./openai.js";
 import {
   DEFAULT_OPENCODE_GO_ANTHROPIC_BASE_URL,
@@ -20,12 +21,14 @@ import {
 
 export {
   DEFAULT_ANTHROPIC_BASE_URL,
+  DEFAULT_GEMINI_BASE_URL,
   DEFAULT_LMSTUDIO_BASE_URL,
   DEFAULT_OPENAI_BASE_URL,
   DEFAULT_OPENCODE_GO_ANTHROPIC_BASE_URL,
   DEFAULT_OPENCODE_GO_OPENAI_BASE_URL,
   anthropic,
   custom,
+  gemini,
   lmstudio,
   openai,
   openaiCompatible,
@@ -100,6 +103,9 @@ export function createRuntimeProvider(
       ...(config.kind === "opencode-go" ? { providerKind: config.kind } : {}),
       ...(onRateLimits !== undefined ? { onRateLimits } : {}),
     };
+    if (protocol === "google-gemini") {
+      throw new PelenError("configuration");
+    }
     if (protocol === "anthropic-messages") {
       return new AnthropicMessagesTransport({
         ...init,
@@ -123,6 +129,8 @@ export function createRuntimeProvider(
         return adapter(apiKey, nonEmpty(config.baseURL) ?? DEFAULT_OPENAI_BASE_URL, protocol, generation);
       case "anthropic":
         return adapter(apiKey, nonEmpty(config.baseURL) ?? DEFAULT_ANTHROPIC_BASE_URL, protocol, generation);
+      case "gemini":
+        throw new PelenError("configuration");
       case "opencode-go": {
         const baseURL = protocol === "anthropic-messages"
           ? nonEmpty(config.anthropicBaseURL) ?? DEFAULT_OPENCODE_GO_ANTHROPIC_BASE_URL
@@ -156,11 +164,24 @@ export function createRuntimeProvider(
           () => adapterFor(apiKey, "anthropic-messages"),
         ];
       }
-      return [() => adapterFor(apiKey, config.kind === "anthropic" ? "anthropic-messages" : "openai-chat")];
+      return [
+        () =>
+          adapterFor(
+            apiKey,
+            config.kind === "anthropic"
+              ? "anthropic-messages"
+              : config.kind === "gemini"
+                ? "google-gemini"
+                : "openai-chat",
+          ),
+      ];
     },
 
     async transportFor(route: Route, options?: { session?: string }): Promise<Transport> {
       if (config.kind === "custom") return config.transport;
+      if (config.kind === "gemini") {
+        throw new PelenError("configuration", { route });
+      }
       if (config.kind === "openai-compatible" && nonEmpty(config.baseURL) === undefined) {
         throw new PelenError("configuration", { route });
       }
