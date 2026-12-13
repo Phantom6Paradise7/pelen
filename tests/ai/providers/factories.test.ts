@@ -127,6 +127,7 @@ describe("provider factories", () => {
       { config: opencodeGo({ defaultModel: "deepseek-v4.1-flash" }), expectedId: "opencode-go" },
       { config: openai({ defaultModel: "gpt-test" }), expectedId: "openai" },
       { config: anthropic({ defaultModel: "claude-test" }), expectedId: "anthropic" },
+      { config: gemini({ defaultModel: "gemini-4-hydrogen" }), expectedId: "gemini" },
       {
         config: openaiCompatible({ defaultModel: "compatible-test", baseURL: "https://compatible.invalid/v1" }),
         expectedId: "openai-compatible",
@@ -208,6 +209,28 @@ describe("provider factories", () => {
     const created = gemini(hostile as unknown as Parameters<typeof gemini>[0]);
 
     expect(created.kind).toBe("gemini");
+  });
+
+  it("fails closed with a configuration error for Gemini transport and discovery until wired", async () => {
+    const runtime = createRuntimeProvider(
+      gemini({ defaultModel: "gemini-4-hydrogen", apiKey: "fake-google-key" }),
+    );
+    const route: Route = { provider: "gemini", model: "gemini-4-hydrogen" };
+
+    await expect(runtime.transportFor(route)).rejects.toSatisfy(
+      (err: unknown) => err instanceof PelenError && err.code === "configuration" && err.route?.provider === "gemini" && err.route?.model === "gemini-4-hydrogen",
+    );
+
+    const adapters = runtime.discoveryAdapters("fake-google-key");
+    expect(adapters).toHaveLength(1);
+    expect(() => adapters[0]!()).toThrow(PelenError);
+    try {
+      adapters[0]!();
+      expect.unreachable("expected Gemini discovery adapter to fail closed");
+    } catch (err) {
+      expect(err).toBeInstanceOf(PelenError);
+      expect((err as PelenError).code).toBe("configuration");
+    }
   });
 
   it("respects explicit provider ids", () => {
@@ -394,6 +417,7 @@ describe("provider factories", () => {
       opencodeGo({ defaultModel: "deepseek-v4.1-flash" }),
       openai({ defaultModel: "gpt-test" }),
       anthropic({ defaultModel: "claude-test" }),
+      gemini({ defaultModel: "gemini-4-hydrogen" }),
       openaiCompatible({ defaultModel: "compatible-test", baseURL: "https://compatible.invalid/v1" }),
       lmstudio({ defaultModel: "local-model" }),
       custom({ id: "custom-provider", defaultModel: "custom-model", transport }),

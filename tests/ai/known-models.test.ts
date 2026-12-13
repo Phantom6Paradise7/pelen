@@ -81,7 +81,8 @@ describe("Known Models", () => {
     });
     expect(getKnownModel("anthropic", "claude-opus-4-5")).toMatchObject({ lifecycle: "deprecated", retiresOn: "2027-01-22", replacement: "claude-opus-5-5" });
     expect(getKnownModel("opencode-go", "opencode-go/glm-5")).toMatchObject({ lifecycle: "deprecated", replacement: "glm-5.4" });
-    expect(getKnownModel("gemini", "gemini/gemini-4-argon")).toMatchObject({ lifecycle: "deprecated", replacement: "gemini-4-carbon", retiresOn: "2026-12-15" });
+    expect(getKnownModel("gemini", "gemini/gemini-4-argon")).toMatchObject({ lifecycle: "deprecated", replacement: "gemini-4-carbon" });
+    expect(getKnownModel("gemini", "gemini/gemini-4-argon")?.retiresOn).toBeUndefined();
     expect(getKnownModel("openai", "nope")).toBeUndefined();
     expect(getKnownModel("nope", "gpt-6-luna")).toBeUndefined();
     expect(getKnownModel("openai", "toString")).toBeUndefined();

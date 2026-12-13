@@ -250,7 +250,7 @@ export interface GeminiKnownModels {
   readonly "gemini-3.5-flash": KnownModelEntry<"current">;
   /**
    * Gemini 4 Argon lifecycle metadata.
-   * @deprecated Use `gemini-4-carbon`. Retires 2026-12-15.
+   * @deprecated Use `gemini-4-carbon`.
    */
   readonly "gemini-4-argon": KnownModelEntry<"deprecated">;
   /**
@@ -393,7 +393,7 @@ const GEMINI: GeminiKnownModels = {
   "gemini-4-hydrogen": { lifecycle: "current", label: "Gemini 4 Hydrogen", family: "gemini-4", note: "Fast general-purpose and coding." },
   "gemini-3.8-flash": { lifecycle: "current", label: "Gemini 3.8 Flash", family: "gemini-3", note: "1M-context workhorse." },
   "gemini-3.5-flash": { lifecycle: "current", label: "Gemini 3.5 Flash", family: "gemini-3" },
-  "gemini-4-argon": { lifecycle: "deprecated", label: "Gemini 4 Argon", family: "gemini-4", replacement: "gemini-4-carbon", retiresOn: "2026-12-15" },
+  "gemini-4-argon": { lifecycle: "deprecated", label: "Gemini 4 Argon", family: "gemini-4", replacement: "gemini-4-carbon" },
   "gemini-2.5-pro": { lifecycle: "deprecated", label: "Gemini 2.5 Pro", family: "gemini-2.5", replacement: "gemini-4-carbon" },
   "gemini-2.5-flash": { lifecycle: "deprecated", label: "Gemini 2.5 Flash", family: "gemini-2.5", replacement: "gemini-4-hydrogen" },
   "gemini-2.5-flash-lite": { lifecycle: "deprecated", label: "Gemini 2.5 Flash Lite", family: "gemini-2.5", replacement: "gemini-3.8-flash" },

@@ -1053,7 +1053,7 @@ export interface ToolDefinition {
 export interface GeminiToolCallMetadata {
   /** Opaque thought signature echoed when replaying a Gemini tool-call turn. */
   readonly thoughtSignature?: string;
-  /** Wire-level function call ID returned by Gemini, when distinct from {@link ToolCall.id}. */
+  /** Wire-level function call ID returned by Gemini; omitted when {@link ToolCall.id} was synthesized locally. */
   readonly wireId?: string;
 }
 
