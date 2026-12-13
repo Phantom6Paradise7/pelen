@@ -538,9 +538,45 @@ _Considered_: Telemetry adapter, metrics client, system stream client.
 
 ### Usage Ledger
 
-The database-agnostic interface (`UsageLedger`, with in-memory default `memoryUsageLedger`) recording per-provider token counts and estimated spend (`UsageRecord`). Provider Rate Limits are tracked separately by the `Router`.
+The database-agnostic interface (`UsageLedger`, with in-memory default `memoryUsageLedger`) recording successful `Router` completions (`UsageRecord`) and summarizing their token counts and estimated USD spend. A ledger may additionally implement optional `query()` for filtered totals and breakdowns (`QueryableUsageLedger`). Provider Rate Limits are tracked separately by the `Router`.
 
+_Avoid_: Billing database, invoice store.
 _Considered_: Cost tracker, spend store, billing ledger.
+
+### Usage Attribution
+
+Application-supplied metadata (`UsageAttribution`) associating a `Router` request with a Usage Scope, optional session identifier, and bounded string tags. The `Router` retains it for Usage Ledger accounting and strips it before calling any provider Transport.
+
+_Avoid_: Provider session, request payload.
+_Considered_: Usage context, accounting metadata.
+
+### Usage Scope
+
+The primary feature label (`UsageScope`) attached to a Usage Record, such as `"chat"`, `"eval"`, or an application-defined label.
+
+_Avoid_: Tenant, authorization scope.
+_Considered_: Feature key, workload.
+
+### Usage Snapshot
+
+A client-safe aggregate (`UsageSnapshot`) containing token counts, request counts, estimated USD spend, supported provider/model/scope breakdowns, and optional Budget Policy status for an authorized reporting query.
+
+_Avoid_: Invoice, billing statement.
+_Considered_: Usage report, spend snapshot.
+
+### Usage Service
+
+The transport-independent server interface (`UsageService`, created via `createUsageService` in `@pelen/kit/chat/server`) that validates and authorizes usage queries and projects `Router` usage reports into Usage Snapshots for HTTP and RPC clients.
+
+_Avoid_: Ledger endpoint, settings service.
+_Considered_: Reporting service, usage reader.
+
+### Usage Cost Panel
+
+The SolidJS component (`<UsageCostPanel>`, backed by `createUsageCost` in `@pelen/kit/ui`) displaying a Usage Snapshot with time-range filtering, spend and token KPIs, Budget Policy utilization, and provider, model, and scope breakdowns.
+
+_Avoid_: Billing dashboard, invoice panel.
+_Considered_: Usage dashboard, spend panel.
 
 ### Budget Policy
 
@@ -592,7 +628,7 @@ _Considered_: Icon registry, icon manifest, glyph list.
 
 ### RPC Router
 
-A typed tRPC v11 procedure router (`PelenRouter`, composed via `createPelenRouter`, `createChatTrpcRouter`, `createAiSettingsTrpcRouter`, `createSystemTrpcRouter`, and `createEvalTrpcRouter` in `@pelen/kit/rpc/server`) that dispatches typed client calls to Pelen services. Distinct from `@pelen/kit/ai`'s LLM `Router`.
+A typed tRPC v11 procedure router (`PelenRouter`, composed via `createPelenRouter`, `createChatTrpcRouter`, `createAiSettingsTrpcRouter`, `createUsageTrpcRouter`, `createSystemTrpcRouter`, and `createEvalTrpcRouter` in `@pelen/kit/rpc/server`) that dispatches typed client calls to Pelen services. Distinct from `@pelen/kit/ai`'s LLM `Router`.
 
 _Considered_: tRPC router, API router, procedure tree.
 
@@ -785,7 +821,7 @@ _Considered_: Server composer, app server, pelen app, API gateway.
 
 ### Pelen Feature
 
-An opaque mountable unit created by a feature factory (`chatFeature`, `aiSettingsFeature`, `systemFeature`, `evalFeature`) that fills one keyed slot of a Pelen Server. Omitting the slot leaves its routes unmounted.
+An opaque mountable unit created by a feature factory (`chatFeature`, `aiSettingsFeature`, `usageFeature`, `systemFeature`, `evalFeature`) that fills one keyed slot of a Pelen Server. Omitting the slot leaves its routes unmounted.
 
 _Considered_: Plugin, module, server feature flag.
 
@@ -803,7 +839,7 @@ _Considered_: Base URL, API root, endpoint prefix.
 
 ### Endpoint Helpers
 
-The `chatEndpoints`, `systemEndpoints` and `evalEndpoints` functions in the chat, system and eval client Entry Points map an API Base to Pelen Server routes. `pelenEndpoints` in `@pelen/kit/ui` combines all three.
+The `chatEndpoints`, `usageEndpoints`, `systemEndpoints` and `evalEndpoints` functions in the chat, system and eval client Entry Points map an API Base to Pelen Server routes. `pelenEndpoints` in `@pelen/kit/ui` combines them.
 
 _Considered_: Route constants, URL builders, client routes.
 
