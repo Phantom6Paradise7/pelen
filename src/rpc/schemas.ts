@@ -384,6 +384,8 @@ export const StoredChatMessageSchema = z.object({
   attachments: z.array(ChatAttachmentRefSchema).max(MAX_ATTACHMENTS).optional(),
   media: z.array(MediaPartSchema).optional(),
   displayParts: displayPartsSchema.optional(),
+  usage: ChatUsageSchema.optional(),
+  route: ChatRouteInfoSchema.optional(),
 }) satisfies z.ZodType<StoredChatMessage> & {
   readonly shape: Record<keyof StoredChatMessage, z.ZodType>;
 };

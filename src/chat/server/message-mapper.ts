@@ -3,11 +3,14 @@ import { MAX_CUSTOM_PARTS_PER_MESSAGE, parseCustomPart } from "../custom-part.js
 import { safeMediaUrl } from "../media-url.js";
 import type {
   ChatAttachmentRef,
+  ChatRouteInfo,
+  ChatUsage,
   MediaPart,
   ToolPart,
   UiMessage,
   UiMessagePart,
 } from "../protocol.js";
+import { mergeChatUsage } from "../usage-aggregation.js";
 import type { StoredChatMessage } from "./types.js";
 
 function cloneAttachments(
@@ -86,6 +89,45 @@ function ownKeys(object: object): string[] {
   } catch {
     return [];
   }
+}
+
+function sanitizeStoredUsage(raw: unknown): ChatUsage | undefined {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return undefined;
+  }
+  const usage: ChatUsage = {};
+  let hasField = false;
+  for (const key of [
+    "inputTokens",
+    "outputTokens",
+    "totalTokens",
+    "cachedInputTokens",
+    "estimatedCostUsd",
+  ] as const) {
+    const value = ownData(raw, key);
+    if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
+      usage[key] = value;
+      hasField = true;
+    }
+  }
+  const costIncomplete = ownData(raw, "costIncomplete");
+  if (typeof costIncomplete === "boolean") {
+    usage.costIncomplete = costIncomplete;
+    hasField = true;
+  }
+  return hasField ? usage : undefined;
+}
+
+function sanitizeStoredRoute(raw: unknown): ChatRouteInfo | undefined {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return undefined;
+  }
+  const provider = ownData(raw, "provider");
+  const model = ownData(raw, "model");
+  if (typeof provider !== "string" || typeof model !== "string") {
+    return undefined;
+  }
+  return { provider, model };
 }
 
 function sanitizeSnapshotMedia(entry: object): MediaPart | null {
@@ -321,9 +363,20 @@ export function storedToUiMessages(messages: readonly StoredChatMessage[]): UiMe
         createdAt: message.createdAt,
       });
     } else if (message.role === "assistant") {
+      const usage = sanitizeStoredUsage(ownData(message, "usage"));
+      const route = sanitizeStoredRoute(ownData(message, "route"));
       if (currentAssistant !== null && lastRole === "tool") {
         if (!snapshotOwned.has(currentAssistant)) {
           appendAssistantParts(currentAssistant.parts, message);
+          if (usage !== undefined) {
+            const merged = mergeChatUsage(currentAssistant.usage, usage);
+            if (merged !== undefined) {
+              currentAssistant.usage = merged;
+            }
+          }
+          if (route !== undefined) {
+            currentAssistant.route = route;
+          }
         }
       } else {
         const snapshot = sanitizeDisplayParts(ownData(message, "displayParts"));
@@ -337,6 +390,8 @@ export function storedToUiMessages(messages: readonly StoredChatMessage[]): UiMe
           parts,
           status: "done",
           createdAt: message.createdAt,
+          ...(usage !== undefined ? { usage } : {}),
+          ...(route !== undefined ? { route } : {}),
         };
         if (snapshot !== null) {
           snapshotOwned.add(uiMessage);

@@ -10,6 +10,12 @@ import type {
   UiMessage,
   UiMessagePart,
 } from "./protocol.js";
+import {
+  aggregateMessagesUsage,
+  cloneChatRoute,
+  cloneChatUsage,
+  mergeChatUsage,
+} from "./usage-aggregation.js";
 
 /** Overall state of a chat: idle, streaming a turn, or stopped by an error. */
 export type ChatStatus = "idle" | "streaming" | "error";
@@ -32,6 +38,8 @@ export interface ChatState {
   route?: ChatRouteInfo;
   /** Token usage of the last completed turn. */
   usage?: ChatUsage;
+  /** Aggregated token usage and estimated cost across completed assistant messages in this state. */
+  sessionUsage?: ChatUsage;
   /** Finish reason of the last completed turn. */
   finishReason?: ChatFinishReason;
   /** Error of the last failed turn; cleared by the next user message or `session` event. */
@@ -126,24 +134,46 @@ function cloneParts(parts: readonly UiMessagePart[]): UiMessagePart[] {
 }
 
 function cloneMessage(message: UiMessage): UiMessage {
-  return {
-    ...message,
+  const copy: UiMessage = {
+    id: message.id,
+    role: message.role,
     parts: cloneParts(message.parts),
     ...(message.attachments !== undefined
       ? { attachments: message.attachments.map((attachment) => ({ ...attachment })) }
       : {}),
+    status: message.status,
     ...(message.error !== undefined ? { error: { ...message.error } } : {}),
+    createdAt: message.createdAt,
   };
+  const usage = cloneChatUsage(message.usage);
+  if (usage !== undefined) {
+    copy.usage = usage;
+  }
+  const route = cloneChatRoute(message.route);
+  if (route !== undefined) {
+    copy.route = route;
+  }
+  return copy;
+}
+
+function applySessionUsage(state: ChatState): ChatState {
+  const sessionUsage = aggregateMessagesUsage(state.messages);
+  if (sessionUsage !== undefined) {
+    state.sessionUsage = sessionUsage;
+  } else {
+    delete state.sessionUsage;
+  }
+  return state;
 }
 
 /**
  * Creates an idle chat state, optionally seeded with existing values.
  *
  * @param init - Fields to start from; `status` defaults to `"idle"`. Each message, its parts,
- *   attachments, error and media `meta` are shallow-copied; tool part `args` and `result` are
- *   shared by reference. Custom Parts are validated and deep-copied. Each message
+ *   attachments, error, usage, route and media `meta` are copied; tool part `args` and `result`
+ *   are shared by reference. Custom Parts are validated and deep-copied. Each message
  *   keeps the first 64 distinct valid IDs, updating each slot with the last valid
- *   snapshot of the original kind.
+ *   snapshot of the original kind. `sessionUsage` is derived from completed assistant messages.
  * @returns A new {@link ChatState}.
  * @example
  * ```ts
@@ -157,11 +187,36 @@ export function initialChatState(init?: Partial<ChatState>): ChatState {
   if (!init) {
     return { messages: [], status: "idle" };
   }
-  return {
+  const messages = init.messages ? init.messages.map(cloneMessage) : [];
+  const next: ChatState = {
     ...init,
-    messages: init.messages ? init.messages.map(cloneMessage) : [],
+    messages,
     status: init.status ?? "idle",
   };
+  const usage = cloneChatUsage(init.usage);
+  if (usage !== undefined) {
+    next.usage = usage;
+  } else {
+    delete next.usage;
+  }
+  const route = cloneChatRoute(init.route);
+  if (route !== undefined) {
+    next.route = route;
+  } else {
+    delete next.route;
+  }
+  const derivedSessionUsage = aggregateMessagesUsage(messages);
+  if (derivedSessionUsage !== undefined) {
+    next.sessionUsage = derivedSessionUsage;
+  } else {
+    const initSessionUsage = mergeChatUsage(undefined, init.sessionUsage);
+    if (initSessionUsage !== undefined) {
+      next.sessionUsage = initSessionUsage;
+    } else {
+      delete next.sessionUsage;
+    }
+  }
+  return next;
 }
 
 function failRunningTools(parts: readonly UiMessagePart[]): UiMessagePart[] {
@@ -531,14 +586,22 @@ export function reduceChat(
     case "done": {
       const targetIndex = resolveTerminalTargetIndex(state);
       const target = targetIndex >= 0 ? state.messages[targetIndex] : undefined;
-      const messages =
-        target && target.role === "assistant" && target.status === "streaming"
-          ? replaceMessageAt(state.messages, targetIndex, {
-              ...target,
-              status: "done",
-              parts: failRunningTools(target.parts),
-            })
-          : state.messages;
+      const isStreamingAssistant =
+        target !== undefined && target.role === "assistant" && target.status === "streaming";
+      if (!isStreamingAssistant && state.status !== "streaming") {
+        return state;
+      }
+      const messageUsage = isStreamingAssistant ? cloneChatUsage(input.usage) : undefined;
+      const messageRoute = isStreamingAssistant ? cloneChatRoute(input.route) : undefined;
+      const messages = isStreamingAssistant
+        ? replaceMessageAt(state.messages, targetIndex, {
+            ...target,
+            status: "done",
+            parts: failRunningTools(target.parts),
+            ...(messageUsage !== undefined ? { usage: messageUsage } : {}),
+            ...(messageRoute !== undefined ? { route: messageRoute } : {}),
+          })
+        : state.messages;
       const next: ChatState = {
         ...withoutActive(state),
         messages,
@@ -547,17 +610,19 @@ export function reduceChat(
         finishReason: input.finishReason,
       };
       delete next.activityLabel;
-      if (input.route !== undefined) {
-        next.route = { ...input.route };
+      const stateRoute = cloneChatRoute(input.route);
+      if (stateRoute !== undefined) {
+        next.route = stateRoute;
       } else {
         delete next.route;
       }
-      if (input.usage !== undefined) {
-        next.usage = { ...input.usage };
+      const stateUsage = cloneChatUsage(input.usage);
+      if (stateUsage !== undefined) {
+        next.usage = stateUsage;
       } else {
         delete next.usage;
       }
-      return next;
+      return applySessionUsage(next);
     }
 
     case "aborted":
@@ -622,15 +687,17 @@ export function reduceChat(
       ) {
         delete next.activeMessageId;
       }
-      return next;
+      return applySessionUsage(next);
     }
 
-    case "load":
-      return {
+    case "load": {
+      const next: ChatState = {
         ...(input.sessionId !== undefined ? { sessionId: input.sessionId } : {}),
         messages: input.messages.map(cloneMessage),
         status: "idle",
       };
+      return applySessionUsage(next);
+    }
 
     case "reset":
       return initialChatState();

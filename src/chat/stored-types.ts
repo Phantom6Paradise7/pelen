@@ -1,4 +1,10 @@
-import type { ChatAttachmentRef, MediaPart, UiMessagePart } from "./protocol.js";
+import type {
+  ChatAttachmentRef,
+  ChatRouteInfo,
+  ChatUsage,
+  MediaPart,
+  UiMessagePart,
+} from "./protocol.js";
 
 /** A tool invocation requested by the model and persisted on an assistant message. */
 export interface StoredToolCall {
@@ -69,4 +75,14 @@ export interface StoredChatMessage {
    * @default undefined
    */
   readonly displayParts?: readonly UiMessagePart[];
+  /**
+   * Aggregated token usage and estimated cost recorded on the first assistant row of a completed turn.
+   * @default undefined
+   */
+  usage?: ChatUsage;
+  /**
+   * Provider and Model Route recorded on the first assistant row of a completed turn.
+   * @default undefined
+   */
+  route?: ChatRouteInfo;
 }
