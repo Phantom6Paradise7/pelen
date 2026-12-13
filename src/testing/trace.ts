@@ -14,7 +14,9 @@ import type {
   StreamEvent,
   StructuredRequest,
   ToolCall,
+  Usage,
 } from "../ai/types.js";
+import type { RouterUsage, UsageQuery } from "../ai/usage/types.js";
 import { PelenAssertionError, type PelenScriptError } from "./errors.js";
 
 /** Why the Router skipped a route without calling its Transport. */
@@ -615,6 +617,18 @@ export function instrumentRouter(router: Router, recorder: AttemptRecorder, opti
     registerTrace(iterable, view);
     return iterable;
   };
+  const routerUsage = router.usage;
+  const usage: RouterUsage | undefined =
+    routerUsage !== undefined
+      ? Object.freeze({
+          query(filter?: UsageQuery) {
+            return routerUsage.query(filter);
+          },
+          estimate(model: string, counts: Pick<Usage, "inputTokens" | "outputTokens" | "cachedInputTokens">) {
+            return routerUsage.estimate(model, counts);
+          },
+        })
+      : undefined;
   return {
     complete(request: CompletionRequest) {
       return run("complete", () => router.complete(request), registerTrace);
@@ -629,6 +643,7 @@ export function instrumentRouter(router: Router, recorder: AttemptRecorder, opti
     listModels(catalogOptions?: CatalogOptions) {
       return router.listModels(catalogOptions);
     },
+    ...(usage !== undefined ? { usage } : {}),
     status(statusOptions?: StatusOptions) {
       return router.status(statusOptions);
     },

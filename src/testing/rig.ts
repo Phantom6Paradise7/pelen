@@ -29,7 +29,11 @@ export interface TestRouterOptions extends Omit<RouterConfig, "providers" | "clo
    * @default inspectableCooldownStore({ now: clock.now })
    */
   readonly cooldowns?: InspectableCooldownStore;
-  /** Usage ledger. @default recordingUsageLedger() */
+  /**
+   * Recording Usage Ledger wired to the Router. Attaching a ledger makes an empty provider `usage`
+   * block observable on `router.status()` even before requests complete.
+   * @default recordingUsageLedger()
+   */
   readonly usage?: RecordingUsageLedger;
   /**
    * Rethrow a new script violation when the Router masks it as an `internal` error on the same Route.
@@ -69,13 +73,19 @@ export interface TestRouter {
 
 /**
  * Creates a Test Router: the real `createRouter()` wired to a Test Clock, an inspectable cooldown
- * store, a recording usage ledger and an Attempt Recorder, with results registered for `expectRoutes`.
+ * store, a Recording Usage Ledger and an Attempt Recorder, with results registered for `expectRoutes`.
  * Production defaults (policy, timeouts, ladder order) are kept; `strict` is the one deliberate difference.
+ *
+ * Because a default {@link recordingUsageLedger} is attached automatically, every provider entry in
+ * `rig.router.status()` exposes an empty `usage` block even before any requests complete (whereas
+ * `createRouter()` without `usage` or `budget` omits empty `usage` blocks). Use `rig.usage` to
+ * inspect raw records or query breakdowns directly through the {@link RecordingUsageLedger} seam,
+ * and `rig.router.usage` to exercise the Router's query and cost-estimation facade.
  *
  * @param options - Router configuration plus optional fakes.
  * @returns The Test Router.
  * @throws {@link PelenError} with code `configuration` for invalid Router configuration.
- * @example
+ * @example Fallback and Test Clock progression
  * ```ts
  * import { createTestRouter, expectRoutes, fail, reply, scriptedProvider } from "@pelen/kit/testing";
  *
@@ -85,6 +95,25 @@ export interface TestRouter {
  * expectRoutes(await t.router.complete({ messages: [{ role: "user", content: "hi" }] })).toHaveSucceededOn("anthropic");
  * t.clock.advance(30_000);
  * t.verify();
+ * ```
+ * @example Querying recorded usage through the Test Router
+ * ```ts
+ * import { createTestRouter, reply, scriptedProvider } from "@pelen/kit/testing";
+ *
+ * const rig = createTestRouter({
+ *   providers: [
+ *     scriptedProvider("openai", [reply.text("ok", { usage: { inputTokens: 120, outputTokens: 30 } })], {
+ *       defaultModel: "gpt-6.2-sol",
+ *     }),
+ *   ],
+ * });
+ * await rig.router.complete({
+ *   messages: [{ role: "user", content: "hi" }],
+ *   attribution: { scope: "chat" },
+ * });
+ * const report = await rig.usage.query({ scope: "chat" });
+ * console.log(report.totals.totalTokens); // 150
+ * rig.verify();
  * ```
  */
 export function createTestRouter(options: TestRouterOptions): TestRouter {

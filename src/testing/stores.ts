@@ -1,7 +1,15 @@
 import { memoryCooldownStore } from "../ai/cooldowns/memory.js";
 import type { Cooldown, CooldownStore, ProviderId } from "../ai/types.js";
 import { memoryUsageLedger } from "../ai/usage/memory-ledger.js";
-import type { UsageLedger, UsageRecord, UsageSummary, UsageSummaryFilter } from "../ai/usage/types.js";
+import type {
+  QueryableUsageLedger,
+  UsageAttribution,
+  UsageQuery,
+  UsageRecord,
+  UsageReport,
+  UsageSummary,
+  UsageSummaryFilter,
+} from "../ai/usage/types.js";
 import { memorySessionStore } from "../chat/server/stores/memory.js";
 import type { ChatSessionStore } from "../chat/server/types.js";
 import type { EvalStore } from "../eval/server/stores/types.js";
@@ -108,9 +116,9 @@ export interface RecordingUsageLedgerOptions {
   readonly maxEntries?: number;
 }
 
-/** A `UsageLedger` backed by `memoryUsageLedger` that exposes every record. */
-export interface RecordingUsageLedger extends UsageLedger {
-  /** Records in arrival order (a copy). */
+/** A `QueryableUsageLedger` backed by `memoryUsageLedger` that exposes every record. */
+export interface RecordingUsageLedger extends QueryableUsageLedger {
+  /** Records in arrival order (a frozen deep copy). */
   readonly records: readonly UsageRecord[];
   /**
    * Records for one provider.
@@ -118,12 +126,34 @@ export interface RecordingUsageLedger extends UsageLedger {
    * @returns Matching records in order.
    */
   forProvider(provider: ProviderId): readonly UsageRecord[];
-  /** Drops every record and resets the summary. */
+  /** Drops every record and resets summaries, query breakdowns and truncation state. */
   clear(): void;
 }
 
+function cloneUsageAttribution(attribution: UsageAttribution): UsageAttribution {
+  const tags =
+    attribution.tags !== undefined && attribution.tags !== null && typeof attribution.tags === "object"
+      ? Object.freeze({ ...attribution.tags })
+      : undefined;
+  return Object.freeze({
+    ...attribution,
+    ...(tags !== undefined ? { tags } : {}),
+  });
+}
+
+function cloneUsageRecord(entry: UsageRecord): UsageRecord {
+  const attribution =
+    entry.attribution !== undefined && entry.attribution !== null && typeof entry.attribution === "object"
+      ? cloneUsageAttribution(entry.attribution)
+      : undefined;
+  return Object.freeze({
+    ...entry,
+    ...(attribution !== undefined ? { attribution } : {}),
+  });
+}
+
 /**
- * Creates a usage ledger for `RouterConfig.usage` whose records tests can read directly.
+ * Creates a queryable usage ledger for `RouterConfig.usage` whose records tests can inspect directly.
  *
  * @param options - Record cap.
  * @returns The ledger.
@@ -137,6 +167,8 @@ export interface RecordingUsageLedger extends UsageLedger {
  * const router = createRouter({ providers: [scriptedProvider("openai", [reply.text("ok", { usage: { inputTokens: 12, outputTokens: 3 } })])], usage });
  * await router.complete({ messages: [{ role: "user", content: "hi" }] });
  * console.log(usage.forProvider("openai")[0]?.inputTokens); // 12
+ * const report = await usage.query({ provider: "openai" });
+ * console.log(report.totals.totalTokens); // 15
  * ```
  */
 export function recordingUsageLedger(options: RecordingUsageLedgerOptions = {}): RecordingUsageLedger {
@@ -148,18 +180,22 @@ export function recordingUsageLedger(options: RecordingUsageLedgerOptions = {}):
   const records: UsageRecord[] = [];
   return {
     get records() {
-      return Object.freeze([...records]);
+      return Object.freeze(records.map(cloneUsageRecord));
     },
     forProvider(provider) {
-      return Object.freeze(records.filter((record) => record.provider === provider));
+      return Object.freeze(records.filter((record) => record.provider === provider).map(cloneUsageRecord));
     },
     async record(entry: UsageRecord) {
-      records.push(Object.freeze({ ...entry }));
+      const snapshot = cloneUsageRecord(entry);
+      records.push(snapshot);
       if (records.length > maxEntries) records.splice(0, records.length - maxEntries);
-      await inner.record(entry);
+      await inner.record(snapshot);
     },
     summary(filter?: UsageSummaryFilter): Promise<UsageSummary> {
       return inner.summary(filter);
+    },
+    query(filter?: UsageQuery): Promise<UsageReport> {
+      return inner.query(filter);
     },
     clear() {
       records.length = 0;
