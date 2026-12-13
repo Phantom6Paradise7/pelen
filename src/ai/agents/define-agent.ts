@@ -1,6 +1,8 @@
 import type { PromptTemplate } from "../prompts/frontmatter.js";
 import type { DefinedTool } from "../tools/define-tool.js";
 import type { Route } from "../types.js";
+import { normalizeUsageAttribution } from "../usage/attribution.js";
+import type { UsageAttribution } from "../usage/types.js";
 import type { InputGuardrail, OutputGuardrail, ToolGuardrail } from "./guardrails.js";
 
 type MaybePromise<T> = T | Promise<T>;
@@ -75,6 +77,11 @@ export interface AgentDefinitionOptions<Ctx = unknown> {
    * @default undefined — the Chat Engine's `maxToolSteps`, which defaults to `8`.
    */
   maxToolSteps?: number;
+  /**
+   * Default Usage Attribution recorded for LLM requests initiated by this agent.
+   * @default undefined — no default Usage Attribution.
+   */
+  usageAttribution?: UsageAttribution;
 }
 
 /** Declarative, reusable Agent Definition consumed by `createChatEngine` and `createChatHandler`. */
@@ -100,6 +107,8 @@ export interface AgentDefinition<Ctx = unknown> {
   readonly route?: AgentRouteSelector<Ctx>;
   /** Maximum tool-calling rounds per turn. */
   readonly maxToolSteps?: number;
+  /** Normalized default Usage Attribution attached to this agent. */
+  readonly usageAttribution?: UsageAttribution;
 }
 
 /**
@@ -147,6 +156,8 @@ export function defineAgent<Ctx = unknown>(
     throw new RangeError("maxToolSteps must be a non-negative integer.");
   }
 
+  const usageAttribution = normalizeUsageAttribution(opts.usageAttribution);
+
   return {
     name: opts.name,
     ...(opts.description !== undefined ? { description: opts.description } : {}),
@@ -159,5 +170,6 @@ export function defineAgent<Ctx = unknown>(
     },
     ...(opts.route !== undefined ? { route: opts.route } : {}),
     ...(opts.maxToolSteps !== undefined ? { maxToolSteps: opts.maxToolSteps } : {}),
+    ...(usageAttribution !== undefined ? { usageAttribution } : {}),
   };
 }

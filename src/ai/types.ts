@@ -5,6 +5,8 @@ import type {
   BudgetPolicy,
   ProviderPricingTable,
   ProviderUsageStatus,
+  RouterUsage,
+  UsageAttribution,
   UsageLedger,
 } from "./usage/types.js";
 
@@ -964,6 +966,12 @@ export interface RequestOptions {
    * @default undefined — no cache key is sent.
    */
   promptCacheKey?: string;
+  /**
+   * Usage Attribution recorded with the completed request in the Usage Ledger.
+   * Stripped before the request is sent to any Provider Transport.
+   * @default undefined — recorded without Usage Attribution.
+   */
+  attribution?: UsageAttribution;
 }
 
 /**
@@ -1336,6 +1344,8 @@ export interface Router {
   listModels(options?: CatalogOptions): Promise<Catalog>;
   /** Route Ladder validation and Eligible Model discovery, when implemented by the Router. */
   readonly ladderSettings?: RouterLadderSettings;
+  /** Usage query and cost-estimation facade backed by the Router's Usage Ledger and pricing table. */
+  readonly usage?: RouterUsage;
   /**
    * Reports configuration, health, Cooldowns, usage and Provider Rate Limits for every Provider.
    * @param options - Route Ladder, health probing and Deadline.
@@ -1353,7 +1363,7 @@ export interface Router {
 export interface TransportRequest {
   /** Route to execute. */
   readonly route: Route;
-  /** Request to send; `session` is present only for OpenCode Go. */
+  /** Request to send; `session` is present only for OpenCode Go, and `attribution` is stripped. */
   readonly request: Readonly<CompletionRequest>;
   /** Attempt Deadline signal; abort the Provider call when it fires. */
   readonly signal: AbortSignal;

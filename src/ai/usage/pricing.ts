@@ -95,6 +95,65 @@ function lookupPricing(
 }
 
 /**
+ * Resolves USD cost and pricing coverage for a completion given token counts and a pricing table.
+ *
+ * Distinguishes a known `$0` rate (`pricingKnown: true`) from an unlisted Model
+ * (`pricingKnown: false`). When `cachedInputTokens` is provided, it is treated as the cached
+ * subset of `inputTokens` billed at `cachedInputPerMillionUsd`.
+ *
+ * @param model - Exact Model ID to look up in `pricing`.
+ * @param inputTokens - Input tokens, including cached ones.
+ * @param outputTokens - Output tokens.
+ * @param pricing - Price table; defaults to {@link DEFAULT_MODEL_PRICING}.
+ * @param cachedInputTokens - Cached subset of `inputTokens`, capped at `inputTokens`.
+ * @returns The non-negative USD cost and whether `model` was present in `pricing`.
+ * @example
+ * ```ts
+ * import { DEFAULT_MODEL_PRICING, resolveUsageCostUsd } from "@pelen/kit/ai";
+ *
+ * const pricing = {
+ *   ...DEFAULT_MODEL_PRICING,
+ *   "gpt-6-luna": { inputPerMillionUsd: 0.4, outputPerMillionUsd: 1.6, cachedInputPerMillionUsd: 0.1 },
+ * };
+ * const { costUsd, pricingKnown } = resolveUsageCostUsd("gpt-6-luna", 12_000, 800, pricing, 4_000);
+ * ```
+ */
+export function resolveUsageCostUsd(
+  model: string,
+  inputTokens: number,
+  outputTokens: number,
+  pricing: ProviderPricingTable = DEFAULT_MODEL_PRICING,
+  cachedInputTokens?: number,
+): { costUsd: number; pricingKnown: boolean } {
+  const entry = lookupPricing(model, pricing);
+  if (entry === undefined) {
+    return { costUsd: 0, pricingKnown: false };
+  }
+
+  const safeInput = nonNegativeFinite(inputTokens);
+  const safeOutput = nonNegativeFinite(outputTokens);
+  const safeCached = Math.min(nonNegativeFinite(cachedInputTokens), safeInput);
+  const uncachedInput = safeInput - safeCached;
+
+  const inputRate = nonNegativeFinite(entry.inputPerMillionUsd);
+  const outputRate = nonNegativeFinite(entry.outputPerMillionUsd);
+  const cachedRate =
+    entry.cachedInputPerMillionUsd !== undefined
+      ? nonNegativeFinite(entry.cachedInputPerMillionUsd)
+      : inputRate;
+
+  const cost =
+    (uncachedInput / ONE_MILLION) * inputRate +
+    (safeCached / ONE_MILLION) * cachedRate +
+    (safeOutput / ONE_MILLION) * outputRate;
+
+  return {
+    costUsd: Number.isFinite(cost) && cost >= 0 ? cost : 0,
+    pricingKnown: true,
+  };
+}
+
+/**
  * Estimates USD cost for a completion given token counts and a pricing table.
  *
  * Unknown Models return `0`. When `cachedInputTokens` is provided, it is treated
@@ -124,27 +183,5 @@ export function estimateUsageCostUsd(
   pricing: ProviderPricingTable = DEFAULT_MODEL_PRICING,
   cachedInputTokens?: number,
 ): number {
-  const entry = lookupPricing(model, pricing);
-  if (entry === undefined) {
-    return 0;
-  }
-
-  const safeInput = nonNegativeFinite(inputTokens);
-  const safeOutput = nonNegativeFinite(outputTokens);
-  const safeCached = Math.min(nonNegativeFinite(cachedInputTokens), safeInput);
-  const uncachedInput = safeInput - safeCached;
-
-  const inputRate = nonNegativeFinite(entry.inputPerMillionUsd);
-  const outputRate = nonNegativeFinite(entry.outputPerMillionUsd);
-  const cachedRate =
-    entry.cachedInputPerMillionUsd !== undefined
-      ? nonNegativeFinite(entry.cachedInputPerMillionUsd)
-      : inputRate;
-
-  const cost =
-    (uncachedInput / ONE_MILLION) * inputRate +
-    (safeCached / ONE_MILLION) * cachedRate +
-    (safeOutput / ONE_MILLION) * outputRate;
-
-  return Number.isFinite(cost) && cost >= 0 ? cost : 0;
+  return resolveUsageCostUsd(model, inputTokens, outputTokens, pricing, cachedInputTokens).costUsd;
 }

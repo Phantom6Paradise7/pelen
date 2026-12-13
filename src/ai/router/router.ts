@@ -22,13 +22,15 @@ import type {
   ProviderId, RequestOptions, Route, Router, RouterConfig, RouterEvent, RouterHooks, StreamEvent,
   Transport, TransportRequest, Usage,
 } from "../types.js";
+import { normalizeUsageAttribution } from "../usage/attribution.js";
 import {
   DEFAULT_MODEL_PRICING,
-  estimateUsageCostUsd,
   evaluateProviderBudget,
   memoryUsageLedger,
+  resolveUsageCostUsd,
 } from "../usage/index.js";
-import type { ProviderPricingTable, UsageLedger } from "../usage/index.js";
+import { createRouterUsage } from "../usage/reporting.js";
+import type { ProviderPricingTable, UsageAttribution, UsageLedger } from "../usage/index.js";
 import { cancellable, checkDeadline, createAttemptDeadline, requestDeadline } from "./deadline.js";
 import type { Deadline } from "./deadline.js";
 import { selectRoutes, validateLadder } from "./selection.js";
@@ -124,6 +126,7 @@ interface Attempt {
 class RequestRun {
   readonly deadline: Deadline;
   private readonly selection: ReturnType<typeof selectRoutes>;
+  private readonly attribution: UsageAttribution | undefined;
   private readonly attempts: AttemptFailure[] = [];
   private count = 0;
   private reason: TransitionReason = "unconfigured";
@@ -136,9 +139,14 @@ class RequestRun {
     private readonly emit: (event: RouterEvent) => void,
     private readonly fallback: (event: FallbackEvent) => void,
     private readonly isBudgetBlocked: (provider: ProviderId) => Promise<boolean>,
-    private readonly recordUsage: (route: Route, usage: Usage | undefined) => Promise<void>,
+    private readonly recordUsage: (
+      route: Route,
+      usage: Usage | undefined,
+      attribution: UsageAttribution | undefined,
+    ) => Promise<void>,
   ) {
     this.selection = selectRoutes(config, options);
+    this.attribution = normalizeUsageAttribution(options.attribution);
     this.deadline = requestDeadline(options.timeoutMs ?? config.timeoutMs, options.signal);
   }
 
@@ -279,9 +287,10 @@ class RequestRun {
     const { route, provider, runtime } = candidate;
     const transport = await cancellable(() => runtime.transportFor(route, provider.kind === "opencode-go" ? { session: request.session } : undefined), signal);
     const headers = mergeHeaders(this.config.headers, provider.headers, request.headers);
-    // The transport owns authentication, and only OpenCode Go owns a session.
+    // The transport owns authentication, only OpenCode Go owns a session, and attribution is local-only.
     const { session, ...rest } = request;
     const scopedRequest = { ...rest, ...(provider.kind === "opencode-go" && session !== undefined ? { session } : {}), headers };
+    delete scopedRequest.attribution;
     return { transport, request: { route, request: scopedRequest, signal, headers } };
   }
 
@@ -294,7 +303,7 @@ class RequestRun {
         const completion = await cancellable(() => transport.complete(prepared), deadline.signal);
         checkDeadline(deadline, this.options.signal, candidate.route);
         const result: Completion = { ...completion, route: candidate.route };
-        await this.recordUsage(result.route, result.usage);
+        await this.recordUsage(result.route, result.usage, this.attribution);
         return result;
       } catch (error) {
         failure = await this.failure(candidate, error, deadline);
@@ -327,7 +336,7 @@ class RequestRun {
             finished = true;
             if (committed && !usageRecorded) {
               usageRecorded = true;
-              await this.recordUsage(candidate.route, undefined);
+              await this.recordUsage(candidate.route, undefined, this.attribution);
             }
             return;
           }
@@ -337,7 +346,7 @@ class RequestRun {
             usageRecorded = true;
             deadline.dispose();
             this.dispose();
-            await this.recordUsage(candidate.route, next.value.usage);
+            await this.recordUsage(candidate.route, next.value.usage, this.attribution);
             yield next.value;
             return;
           }
@@ -466,22 +475,29 @@ export function createRouter(input: RouterConfig): Router {
       return false;
     }
   };
-  const recordUsage = async (route: Route, usage: Usage | undefined): Promise<void> => {
-    const inputTokens =
-      typeof usage?.inputTokens === "number" && Number.isFinite(usage.inputTokens) && usage.inputTokens >= 0
-        ? usage.inputTokens
-        : 0;
-    const outputTokens =
-      typeof usage?.outputTokens === "number" && Number.isFinite(usage.outputTokens) && usage.outputTokens >= 0
-        ? usage.outputTokens
-        : 0;
+  const recordUsage = async (
+    route: Route,
+    usage: Usage | undefined,
+    attribution: UsageAttribution | undefined,
+  ): Promise<void> => {
+    const hasInputTokens =
+      typeof usage?.inputTokens === "number" &&
+      Number.isFinite(usage.inputTokens) &&
+      usage.inputTokens >= 0;
+    const hasOutputTokens =
+      typeof usage?.outputTokens === "number" &&
+      Number.isFinite(usage.outputTokens) &&
+      usage.outputTokens >= 0;
+    const tokensReported = hasInputTokens || hasOutputTokens;
+    const inputTokens = hasInputTokens ? usage!.inputTokens! : 0;
+    const outputTokens = hasOutputTokens ? usage!.outputTokens! : 0;
     const cachedInputTokens =
       typeof usage?.cachedInputTokens === "number" &&
       Number.isFinite(usage.cachedInputTokens) &&
       usage.cachedInputTokens >= 0
         ? usage.cachedInputTokens
         : undefined;
-    const estimatedCostUsd = estimateUsageCostUsd(
+    const { costUsd: estimatedCostUsd, pricingKnown } = resolveUsageCostUsd(
       route.model,
       inputTokens,
       outputTokens,
@@ -497,11 +513,20 @@ export function createRouter(input: RouterConfig): Router {
         ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}),
         estimatedCostUsd,
         timestamp: config.clock.now(),
+        ...(attribution !== undefined ? { attribution } : {}),
+        pricingKnown,
+        tokensReported,
       });
     } catch {
       // Usage ledger failures must never disrupt completions or streams.
     }
   };
+  const routerUsage = createRouterUsage({
+    ledger: usageLedger,
+    pricing: effectivePricing,
+    ...(config.budget !== undefined ? { budget: config.budget } : {}),
+    clock: config.clock,
+  });
   const memo: StructuredCapabilityMemo = new Map();
   const runFor = (options: RequestOptions): RequestRun =>
     new RequestRun(config, runtimes, cooldowns, options, emit, fallback, isBudgetBlocked, recordUsage);
@@ -560,6 +585,7 @@ export function createRouter(input: RouterConfig): Router {
       validateLadder(ladder) { validateLadder(config, ladder); },
       listProviderModels,
     },
+    usage: routerUsage,
     listModels(options) { return buildCatalog(providers, { ...options, timeoutMs: options?.timeoutMs ?? config.timeoutMs }); },
     async status(options) {
       if (options?.ladder !== undefined) validateLadder(config, options.ladder);
