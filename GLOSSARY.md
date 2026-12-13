@@ -120,7 +120,7 @@ _Considered_: Driver, connector, executor.
 
 ### Protocol
 
-The wire communication contract used to express generation requests and responses (`openai-chat` or `anthropic-messages`).
+The wire communication contract used to express generation requests and responses (`openai-chat`, `anthropic-messages`, or `google-gemini`).
 
 _Considered_: Adapter, dialect.
 
