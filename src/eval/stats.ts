@@ -6,12 +6,185 @@ import type {
   EvalScorerKind,
   EvalScorerMetricSummary,
   EvalScorerSpec,
+  EvalTargetOutput,
+  EvalUsageMetrics,
   WilsonInterval,
 } from "./types.js";
 
 export type { WilsonInterval } from "./types.js";
 
 const WILSON_Z_95 = 1.959963984540054;
+
+function isNonNegativeFinite(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+function safeAdd(a: number, b: number): number {
+  const sum = a + b;
+  return Number.isFinite(sum) ? sum : Number.MAX_VALUE;
+}
+
+function sanitizeUsageEntry(value: EvalUsageMetrics | undefined): EvalUsageMetrics | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  const inputTokens = isNonNegativeFinite(value.inputTokens) ? value.inputTokens : undefined;
+  const outputTokens = isNonNegativeFinite(value.outputTokens) ? value.outputTokens : undefined;
+  const cachedInputTokens = isNonNegativeFinite(value.cachedInputTokens)
+    ? value.cachedInputTokens
+    : undefined;
+  const costUsd = isNonNegativeFinite(value.costUsd) ? value.costUsd : undefined;
+  const explicitIncomplete = value.costIncomplete === true;
+
+  if (
+    inputTokens === undefined &&
+    outputTokens === undefined &&
+    cachedInputTokens === undefined &&
+    costUsd === undefined &&
+    !explicitIncomplete
+  ) {
+    return undefined;
+  }
+
+  const hasPositiveTokens =
+    (inputTokens !== undefined && inputTokens > 0) ||
+    (outputTokens !== undefined && outputTokens > 0) ||
+    (cachedInputTokens !== undefined && cachedInputTokens > 0);
+  const costIncomplete = explicitIncomplete || (costUsd === undefined && hasPositiveTokens);
+
+  return {
+    ...(inputTokens !== undefined ? { inputTokens } : {}),
+    ...(outputTokens !== undefined ? { outputTokens } : {}),
+    ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}),
+    ...(costUsd !== undefined ? { costUsd } : {}),
+    ...(costIncomplete ? { costIncomplete: true } : {}),
+  };
+}
+
+function extractTargetOutputUsage(
+  output: EvalTargetOutput | undefined,
+): EvalUsageMetrics | undefined {
+  if (output === undefined) {
+    return undefined;
+  }
+  return mergeEvalUsage({
+    ...(output.inputTokens !== undefined ? { inputTokens: output.inputTokens } : {}),
+    ...(output.outputTokens !== undefined ? { outputTokens: output.outputTokens } : {}),
+    ...(output.cachedInputTokens !== undefined
+      ? { cachedInputTokens: output.cachedInputTokens }
+      : {}),
+    ...(output.costUsd !== undefined ? { costUsd: output.costUsd } : {}),
+  });
+}
+
+/**
+ * Merges one or more {@link EvalUsageMetrics} records into a single finite, non-negative total.
+ *
+ * Non-finite and negative numbers are dropped, explicit zeros are preserved, absent fields are
+ * never invented, and overflowing sums are clamped to stay finite. Sets `costIncomplete: true`
+ * when any token-bearing contribution lacks a usable `costUsd`, combines priced and unpriced
+ * token-bearing entries, or already carries `costIncomplete: true`.
+ *
+ * @param values - Usage records to sum; `undefined` and empty entries are ignored.
+ * @returns The merged usage record, or `undefined` when no usable usage field was provided.
+ * @example
+ * ```ts
+ * import { mergeEvalUsage } from "@pelen/kit/eval";
+ *
+ * const total = mergeEvalUsage(
+ *   { inputTokens: 100, outputTokens: 20, cachedInputTokens: 40, costUsd: 0.01 },
+ *   { inputTokens: 50, outputTokens: 10, costUsd: 0.005 },
+ * );
+ * console.log(total?.inputTokens, total?.costUsd);
+ * ```
+ */
+export function mergeEvalUsage(
+  ...values: readonly (EvalUsageMetrics | undefined)[]
+): EvalUsageMetrics | undefined {
+  let inputTokens: number | undefined;
+  let outputTokens: number | undefined;
+  let cachedInputTokens: number | undefined;
+  let costUsd: number | undefined;
+  let costIncomplete = false;
+  let hasAny = false;
+
+  for (const raw of values) {
+    const entry = sanitizeUsageEntry(raw);
+    if (entry === undefined) {
+      continue;
+    }
+    hasAny = true;
+    if (entry.inputTokens !== undefined) {
+      inputTokens =
+        inputTokens === undefined ? entry.inputTokens : safeAdd(inputTokens, entry.inputTokens);
+    }
+    if (entry.outputTokens !== undefined) {
+      outputTokens =
+        outputTokens === undefined
+          ? entry.outputTokens
+          : safeAdd(outputTokens, entry.outputTokens);
+    }
+    if (entry.cachedInputTokens !== undefined) {
+      cachedInputTokens =
+        cachedInputTokens === undefined
+          ? entry.cachedInputTokens
+          : safeAdd(cachedInputTokens, entry.cachedInputTokens);
+    }
+    if (entry.costUsd !== undefined) {
+      costUsd = costUsd === undefined ? entry.costUsd : safeAdd(costUsd, entry.costUsd);
+    }
+    if (entry.costIncomplete === true) {
+      costIncomplete = true;
+    }
+  }
+
+  if (!hasAny) {
+    return undefined;
+  }
+
+  return {
+    ...(inputTokens !== undefined ? { inputTokens } : {}),
+    ...(outputTokens !== undefined ? { outputTokens } : {}),
+    ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}),
+    ...(costUsd !== undefined ? { costUsd } : {}),
+    ...(costIncomplete ? { costIncomplete: true } : {}),
+  };
+}
+
+/**
+ * Separates and combines Eval Target and Eval Scorer usage for a single {@link EvalCaseResult}.
+ *
+ * Invalid (`NaN`, infinite or negative) values are ignored so malformed payloads cannot contaminate
+ * case totals. Absent sources stay `undefined` rather than being invented as zeros.
+ *
+ * @param result - Completed case result containing an optional target output and scorer results.
+ * @returns Separate `targetUsage`, `scorerUsage` and `combinedUsage` objects, omitting any that had no usable data.
+ * @example
+ * ```ts
+ * import { computeCaseUsage } from "@pelen/kit/eval";
+ * import type { EvalCaseResult } from "@pelen/kit/eval";
+ *
+ * declare const caseResult: EvalCaseResult;
+ *
+ * const { targetUsage, scorerUsage, combinedUsage } = computeCaseUsage(caseResult);
+ * console.log(targetUsage?.costUsd, scorerUsage?.costUsd, combinedUsage?.costUsd);
+ * ```
+ */
+export function computeCaseUsage(result: EvalCaseResult): {
+  targetUsage?: EvalUsageMetrics;
+  scorerUsage?: EvalUsageMetrics;
+  combinedUsage?: EvalUsageMetrics;
+} {
+  const targetUsage = extractTargetOutputUsage(result.output);
+  const scorerUsage = mergeEvalUsage(...result.scorerResults.map((sr) => sr.usage));
+  const combinedUsage = mergeEvalUsage(targetUsage, scorerUsage);
+
+  return {
+    ...(targetUsage !== undefined ? { targetUsage } : {}),
+    ...(scorerUsage !== undefined ? { scorerUsage } : {}),
+    ...(combinedUsage !== undefined ? { combinedUsage } : {}),
+  };
+}
 
 /**
  * Computes the two-sided 95% Wilson score confidence interval for a pass rate.
@@ -98,8 +271,10 @@ interface ScorerAccumulator {
 /**
  * Aggregates per-case results into the {@link EvalRunMetrics} of an Eval Run.
  *
- * Pass rate, mean score, latency percentiles and the Wilson interval cover evaluated cases only;
- * tokens and cost are summed from each case output.
+ * Pass rate, mean score, latency percentiles and the Wilson interval cover evaluated cases only.
+ * Legacy `tokens` and `costUsd` remain target-output totals for backward compatibility; optional
+ * `scorerUsage` and `combinedUsage` add Eval Scorer and combined target-plus-scorer totals when
+ * reported, dropping non-finite or negative values and clamping overflowing sums.
  *
  * @param results - Per-case results evaluated so far.
  * @param scorers - Eval Scorers of the run; listed scorers appear in `byScorer` even without results.
@@ -114,7 +289,7 @@ interface ScorerAccumulator {
  * declare const detail: EvalRunDetail;
  *
  * const metrics = computeRunMetrics(detail.results, undefined, undefined, 120);
- * console.log(metrics.passRate, metrics.wilson95, metrics.latencyMs.p95);
+ * console.log(metrics.passRate, metrics.wilson95, metrics.combinedUsage?.costUsd);
  * ```
  */
 export function computeRunMetrics(
@@ -139,6 +314,8 @@ export function computeRunMetrics(
   let costUsd = 0;
 
   const latencies: number[] = [];
+  const scorerUsages: EvalUsageMetrics[] = [];
+  const combinedUsages: EvalUsageMetrics[] = [];
   const scorerMap = new Map<string, ScorerAccumulator>();
 
   if (scorers !== undefined) {
@@ -169,9 +346,23 @@ export function computeRunMetrics(
     latencySum += result.latencyMs;
 
     if (result.output !== undefined) {
-      inputTokens += result.output.inputTokens ?? 0;
-      outputTokens += result.output.outputTokens ?? 0;
-      costUsd += result.output.costUsd ?? 0;
+      if (isNonNegativeFinite(result.output.inputTokens)) {
+        inputTokens = safeAdd(inputTokens, result.output.inputTokens);
+      }
+      if (isNonNegativeFinite(result.output.outputTokens)) {
+        outputTokens = safeAdd(outputTokens, result.output.outputTokens);
+      }
+      if (isNonNegativeFinite(result.output.costUsd)) {
+        costUsd = safeAdd(costUsd, result.output.costUsd);
+      }
+    }
+
+    const caseUsage = computeCaseUsage(result);
+    if (caseUsage.scorerUsage !== undefined) {
+      scorerUsages.push(caseUsage.scorerUsage);
+    }
+    if (caseUsage.combinedUsage !== undefined) {
+      combinedUsages.push(caseUsage.combinedUsage);
     }
 
     for (const sr of result.scorerResults) {
@@ -214,6 +405,8 @@ export function computeRunMetrics(
   );
 
   const passRate = evaluatedCount > 0 ? passCount / evaluatedCount : 0;
+  const scorerUsage = mergeEvalUsage(...scorerUsages);
+  const combinedUsage = mergeEvalUsage(...combinedUsages);
 
   return {
     totalCases: resolvedTotalCases,
@@ -231,9 +424,11 @@ export function computeRunMetrics(
     tokens: {
       input: inputTokens,
       output: outputTokens,
-      total: inputTokens + outputTokens,
+      total: safeAdd(inputTokens, outputTokens),
     },
     costUsd,
+    ...(scorerUsage !== undefined ? { scorerUsage } : {}),
+    ...(combinedUsage !== undefined ? { combinedUsage } : {}),
     byScorer,
   };
 }

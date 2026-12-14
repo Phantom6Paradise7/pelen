@@ -1,4 +1,4 @@
-import type { Router } from "../../../ai/index.js";
+import type { Router, RouterUsage } from "../../../ai/index.js";
 import type {
   EvalCase,
   EvalScorerResult,
@@ -6,8 +6,11 @@ import type {
   EvalTargetOutput,
 } from "../../index.js";
 
-/** Router capability required by LLM/VLM judge and Judge Panel scorers: any object with `completeObject`. */
-export type EvalJudgeRouter = Pick<Router, "completeObject">;
+/** Router capability required by LLM/VLM judge and Judge Panel scorers: `completeObject` plus optional `usage.estimate`. */
+export type EvalJudgeRouter = Pick<Router, "completeObject"> & {
+  /** Optional Router usage estimator used to price judge completions. */
+  readonly usage?: Pick<RouterUsage, "estimate">;
+};
 
 /** Execution context supplied to every {@link EvalScorerFn}. */
 export interface EvalScorerContext {
@@ -19,6 +22,8 @@ export interface EvalScorerContext {
   spec: EvalScorerSpec;
   /** Aborts when the run is cancelled or the case times out. */
   signal: AbortSignal;
+  /** Identifier of the active Eval Run, omitted during standalone scorer previews. */
+  runId?: string;
   /** Judge router from {@link CreateEvalEngineOptions.router}, when configured. */
   router?: EvalJudgeRouter;
   /** Free-form metadata for custom scorers; the Eval Engine does not set it. */

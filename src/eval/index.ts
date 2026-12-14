@@ -53,6 +53,7 @@ export type {
   EvalTraceArtifact,
   EvalTraceSpan,
   EvalTransitionArtifact,
+  EvalUsageMetrics,
   EvalVideoArtifact,
   WilsonInterval,
 } from "./types.js";
@@ -78,8 +79,10 @@ export {
 } from "./reducer.js";
 
 export {
+  computeCaseUsage,
   computeConcordance,
   computeRunMetrics,
+  mergeEvalUsage,
   percentile,
   wilsonInterval95,
 } from "./stats.js";

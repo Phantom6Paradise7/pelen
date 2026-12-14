@@ -1,12 +1,10 @@
 import {
-  DEFAULT_MODEL_PRICING,
-  estimateUsageCostUsd,
-  type Completion,
   type CompletionRequest,
   type JsonSchema,
   type Message,
   type ProviderPricingTable,
   type Router,
+  type RouterUsage,
   type StandardSchemaV1,
   type StructuredMode,
   type StructuredRequest,
@@ -23,9 +21,11 @@ import {
   type EvalTargetDescriptor,
   type EvalTargetOutput,
   type EvalTargetToolCall,
+  type EvalUsageMetrics,
 } from "../index.js";
 import { readTextCapped } from "./body.js";
 import { EvalEngineError } from "./errors.js";
+import { extractCompletionUsage } from "./usage.js";
 
 /**
  * Per-case context passed to {@link EvalTarget.execute}.
@@ -145,8 +145,15 @@ export interface CreatePassthroughTargetOptions {
  * Options for {@link createRouterPromptTarget}.
  */
 export interface CreateRouterPromptTargetOptions extends BaseTargetOptions {
-  /** Router (or any object with `complete`) that answers each case. */
-  router: Pick<Router, "complete">;
+  /** Router (or any object with `complete` and optional `usage.estimate`) that answers each case. */
+  router: Pick<Router, "complete"> & {
+    /**
+     * Optional Router usage estimator used to price target completions.
+     *
+     * @default undefined — falls back to explicit `pricing` or `DEFAULT_MODEL_PRICING`.
+     */
+    readonly usage?: Pick<RouterUsage, "estimate">;
+  };
   /**
    * System prompt used when the case input has no `systemPrompt`.
    *
@@ -172,9 +179,9 @@ export interface CreateRouterPromptTargetOptions extends BaseTargetOptions {
    */
   fallback?: boolean;
   /**
-   * Price table used to estimate `costUsd` from token usage.
+   * Explicit per-model price table evaluated before `router.usage.estimate` and `DEFAULT_MODEL_PRICING`.
    *
-   * @default DEFAULT_MODEL_PRICING
+   * @default undefined — falls back to `router.usage.estimate`, then `DEFAULT_MODEL_PRICING`.
    */
   pricing?: ProviderPricingTable;
   /** Called per case to build the request messages instead of the default case-to-messages mapping. */
@@ -195,8 +202,15 @@ export type StructuredTargetSchema<T> =
  * @typeParam T - Type of the validated object.
  */
 export interface CreateStructuredTargetOptions<T = unknown> extends BaseTargetOptions {
-  /** Router (or any object with `completeObject`) that answers each case. */
-  router: Pick<Router, "completeObject">;
+  /** Router (or any object with `completeObject` and optional `usage.estimate`) that answers each case. */
+  router: Pick<Router, "completeObject"> & {
+    /**
+     * Optional Router usage estimator used to price target completions.
+     *
+     * @default undefined — falls back to explicit `pricing` or `DEFAULT_MODEL_PRICING`.
+     */
+    readonly usage?: Pick<RouterUsage, "estimate">;
+  };
   /**
    * System prompt used when the case input has no `systemPrompt`.
    *
@@ -222,9 +236,9 @@ export interface CreateStructuredTargetOptions<T = unknown> extends BaseTargetOp
    */
   fallback?: boolean;
   /**
-   * Price table used to estimate `costUsd` from token usage.
+   * Explicit per-model price table evaluated before `router.usage.estimate` and `DEFAULT_MODEL_PRICING`.
    *
-   * @default DEFAULT_MODEL_PRICING
+   * @default undefined — falls back to `router.usage.estimate`, then `DEFAULT_MODEL_PRICING`.
    */
   pricing?: ProviderPricingTable;
   /** Schema name sent to the provider and recorded on the emitted JSON artifact. */
@@ -363,6 +377,7 @@ const TARGET_OUTPUT_KEYS: ReadonlySet<string> = new Set([
   "latencyMs",
   "inputTokens",
   "outputTokens",
+  "cachedInputTokens",
   "costUsd",
   "provider",
   "model",
@@ -398,31 +413,22 @@ function normalizeToolCalls(raw: unknown): EvalTargetToolCall[] | undefined {
   return structuredClone(valid);
 }
 
-function extractUsageMetrics(
-  completion: Pick<Completion, "usage" | "route">,
-  pricing: ProviderPricingTable,
-): {
+function toTargetOutputUsage(usage: EvalUsageMetrics | undefined): {
   inputTokens?: number;
   outputTokens?: number;
+  cachedInputTokens?: number;
   costUsd?: number;
 } {
-  const inputTokens = completion.usage?.inputTokens;
-  const outputTokens = completion.usage?.outputTokens;
-  const costUsd =
-    inputTokens !== undefined || outputTokens !== undefined
-      ? estimateUsageCostUsd(
-          completion.route.model,
-          inputTokens ?? 0,
-          outputTokens ?? 0,
-          pricing,
-          completion.usage?.cachedInputTokens,
-        )
-      : undefined;
-
+  if (usage === undefined) {
+    return {};
+  }
   return {
-    ...(inputTokens !== undefined ? { inputTokens } : {}),
-    ...(outputTokens !== undefined ? { outputTokens } : {}),
-    ...(costUsd !== undefined ? { costUsd } : {}),
+    ...(usage.inputTokens !== undefined ? { inputTokens: usage.inputTokens } : {}),
+    ...(usage.outputTokens !== undefined ? { outputTokens: usage.outputTokens } : {}),
+    ...(usage.cachedInputTokens !== undefined
+      ? { cachedInputTokens: usage.cachedInputTokens }
+      : {}),
+    ...(usage.costUsd !== undefined ? { costUsd: usage.costUsd } : {}),
   };
 }
 
@@ -450,6 +456,9 @@ function normalizeTargetOutput(
       : {}),
     ...(isNonNegativeFiniteNumber(candidate.outputTokens)
       ? { outputTokens: candidate.outputTokens }
+      : {}),
+    ...(isNonNegativeFiniteNumber(candidate.cachedInputTokens)
+      ? { cachedInputTokens: candidate.cachedInputTokens }
       : {}),
     ...(isNonNegativeFiniteNumber(candidate.costUsd) ? { costUsd: candidate.costUsd } : {}),
     ...(typeof candidate.provider === "string" ? { provider: candidate.provider } : {}),
@@ -635,7 +644,6 @@ export function createPassthroughTarget(options: CreatePassthroughTargetOptions)
  */
 export function createRouterPromptTarget(options: CreateRouterPromptTargetOptions): EvalTarget {
   const descriptor = buildDescriptor(options, ["text"]);
-  const pricing = options.pricing ?? DEFAULT_MODEL_PRICING;
 
   return {
     descriptor,
@@ -648,6 +656,14 @@ export function createRouterPromptTarget(options: CreateRouterPromptTargetOption
       const request: CompletionRequest = {
         messages,
         signal: ctx.signal,
+        attribution: {
+          scope: "eval",
+          tags: {
+            role: "target",
+            runId: ctx.runId,
+            caseId: ctx.caseId,
+          },
+        },
         ...(options.provider !== undefined ? { provider: options.provider } : {}),
         ...(options.model !== undefined ? { model: options.model } : {}),
         ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
@@ -667,12 +683,17 @@ export function createRouterPromptTarget(options: CreateRouterPromptTargetOption
             }))
           : undefined;
 
+      const usage = extractCompletionUsage(completion, {
+        ...(options.pricing !== undefined ? { pricing: options.pricing } : {}),
+        router: options.router,
+      });
+
       return {
         text: completion.text,
         ...(toolCalls !== undefined ? { toolCalls } : {}),
         ...(completion.finishReason === "content_filter" ? { refused: true } : {}),
         latencyMs,
-        ...extractUsageMetrics(completion, pricing),
+        ...toTargetOutputUsage(usage),
         provider: completion.route.provider,
         model: completion.route.model,
       };
@@ -711,7 +732,6 @@ export function createStructuredTarget<T = unknown>(
   options: CreateStructuredTargetOptions<T>,
 ): EvalTarget {
   const descriptor = buildDescriptor(options, ["json", "text"]);
-  const pricing = options.pricing ?? DEFAULT_MODEL_PRICING;
 
   const structuredSchema: StructuredSchema<T> = {
     name: options.schemaName,
@@ -758,6 +778,14 @@ export function createStructuredTarget<T = unknown>(
         messages,
         schema: structuredSchema,
         signal: ctx.signal,
+        attribution: {
+          scope: "eval",
+          tags: {
+            role: "target",
+            runId: ctx.runId,
+            caseId: ctx.caseId,
+          },
+        },
         ...(options.modes !== undefined ? { modes: options.modes } : {}),
         ...(options.provider !== undefined ? { provider: options.provider } : {}),
         ...(options.model !== undefined ? { model: options.model } : {}),
@@ -777,13 +805,17 @@ export function createStructuredTarget<T = unknown>(
       };
 
       const { completion } = structured;
+      const usage = extractCompletionUsage(completion, {
+        ...(options.pricing !== undefined ? { pricing: options.pricing } : {}),
+        router: options.router,
+      });
 
       return {
         text: serialized,
         json: structured.value,
         artifacts: [jsonArtifact],
         latencyMs,
-        ...extractUsageMetrics(completion, pricing),
+        ...toTargetOutputUsage(usage),
         provider: completion.route.provider,
         model: completion.route.model,
       };

@@ -13,6 +13,7 @@ import type {
   EvalTargetOutput,
   EvalTargetToolCall,
   EvalTraceSpan,
+  EvalUsageMetrics,
 } from "./types.js";
 
 export type { EvalEvent } from "./types.js";
@@ -232,6 +233,28 @@ export function isEvalTargetToolCall(value: unknown): value is EvalTargetToolCal
   return true;
 }
 
+function isEvalUsageMetrics(value: unknown): value is EvalUsageMetrics {
+  if (!isRecord(value)) {
+    return false;
+  }
+  if (value.inputTokens !== undefined && !isNonNegativeNumber(value.inputTokens)) {
+    return false;
+  }
+  if (value.outputTokens !== undefined && !isNonNegativeNumber(value.outputTokens)) {
+    return false;
+  }
+  if (value.cachedInputTokens !== undefined && !isNonNegativeNumber(value.cachedInputTokens)) {
+    return false;
+  }
+  if (value.costUsd !== undefined && !isNonNegativeNumber(value.costUsd)) {
+    return false;
+  }
+  if (value.costIncomplete !== undefined && typeof value.costIncomplete !== "boolean") {
+    return false;
+  }
+  return true;
+}
+
 function isEvalTargetOutput(value: unknown): value is EvalTargetOutput {
   if (!isRecord(value) || !isNonNegativeNumber(value.latencyMs)) {
     return false;
@@ -246,6 +269,9 @@ function isEvalTargetOutput(value: unknown): value is EvalTargetOutput {
     return false;
   }
   if (value.outputTokens !== undefined && !isNonNegativeNumber(value.outputTokens)) {
+    return false;
+  }
+  if (value.cachedInputTokens !== undefined && !isNonNegativeNumber(value.cachedInputTokens)) {
     return false;
   }
   if (value.costUsd !== undefined && !isNonNegativeNumber(value.costUsd)) {
@@ -326,6 +352,9 @@ function isEvalScorerResult(value: unknown): value is EvalScorerResult {
   if (value.details !== undefined && !isRecord(value.details)) {
     return false;
   }
+  if (value.usage !== undefined && !isEvalUsageMetrics(value.usage)) {
+    return false;
+  }
   if (value.metadata !== undefined && !isRecord(value.metadata)) {
     return false;
   }
@@ -398,6 +427,12 @@ function isEvalRunMetrics(value: unknown): value is EvalRunMetrics {
     !isNonNegativeNumber(value.costUsd) ||
     !isRecord(value.byScorer)
   ) {
+    return false;
+  }
+  if (value.scorerUsage !== undefined && !isEvalUsageMetrics(value.scorerUsage)) {
+    return false;
+  }
+  if (value.combinedUsage !== undefined && !isEvalUsageMetrics(value.combinedUsage)) {
     return false;
   }
   for (const summary of Object.values(value.byScorer)) {

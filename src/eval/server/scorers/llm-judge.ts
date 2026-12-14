@@ -5,8 +5,10 @@ import {
   type Message,
   type StructuredRequest,
   type StructuredSchema,
+  type UsageAttribution,
 } from "../../../ai/index.js";
 import {
+  mergeEvalUsage,
   safeArtifactUrl,
   type EvalArtifact,
   type EvalCase,
@@ -15,9 +17,11 @@ import {
   type EvalScorerResult,
   type EvalScorerSpec,
   type EvalTargetOutput,
+  type EvalUsageMetrics,
 } from "../../index.js";
 import type { ModelId } from "../../../ai/models.js";
 import { EvalEngineError } from "../errors.js";
+import { extractCompletionUsage } from "../usage.js";
 import { buildResult, clampUnit, isRecord, resolveThreshold } from "./helpers.js";
 import type { EvalJudgeRouter, EvalScorerContext, EvalScorerFn } from "./types.js";
 
@@ -512,11 +516,27 @@ function parseRouteConfig(raw: unknown): JudgeRouteConfig | undefined {
   };
 }
 
+function buildJudgeAttribution(ctx: EvalScorerContext): UsageAttribution {
+  const tags: Record<string, string> = {
+    role: "judge",
+    caseId: ctx.evalCase.id,
+    scorerId: ctx.spec.id,
+  };
+  if (typeof ctx.runId === "string" && ctx.runId.length > 0) {
+    tags.runId = ctx.runId;
+  }
+  return {
+    scope: "eval",
+    tags,
+  };
+}
+
 function buildStructuredJudgeRequest(
   messages: readonly Message[],
   route: JudgeRouteConfig | undefined,
   spec: EvalScorerSpec,
   signal: AbortSignal,
+  attribution: UsageAttribution,
 ): StructuredRequest<JudgeVerdict> {
   const allowFallback = spec.config.allowFallback === true;
   const temperature =
@@ -535,6 +555,7 @@ function buildStructuredJudgeRequest(
     schema: JUDGE_VERDICT_SCHEMA,
     fallback: allowFallback,
     signal,
+    attribution,
     ...(route?.provider !== undefined ? { provider: route.provider } : {}),
     ...(route?.model !== undefined ? { model: route.model } : {}),
     ...(temperature !== undefined ? { temperature } : {}),
@@ -579,18 +600,23 @@ export function createLlmJudgeScorer(options: CreateLlmJudgeScorerOptions = {}):
       options.defaultRoute;
 
     const messages = buildJudgeMessages(ctx);
-    const request = buildStructuredJudgeRequest(messages, route, spec, signal);
+    const attribution = buildJudgeAttribution(ctx);
+    const request = buildStructuredJudgeRequest(messages, route, spec, signal, attribution);
 
     try {
       const structured = await router.completeObject(request);
       const verdict = normalizeJudgeVerdict(structured.value);
       const passed = verdict.score >= threshold;
+      const usage = extractCompletionUsage(structured.completion, { router });
 
-      return buildResult(spec, start, verdict.score, passed, verdict.reason, {
-        provider: structured.completion.route.provider,
-        model: structured.completion.route.model,
-        ...(verdict.criteria !== undefined ? { criteria: verdict.criteria } : {}),
-      });
+      return {
+        ...buildResult(spec, start, verdict.score, passed, verdict.reason, {
+          provider: structured.completion.route.provider,
+          model: structured.completion.route.model,
+          ...(verdict.criteria !== undefined ? { criteria: verdict.criteria } : {}),
+        }),
+        ...(usage !== undefined ? { usage } : {}),
+      };
     } catch (err) {
       return buildResult(spec, start, 0, false, sanitizeJudgeError(err));
     }
@@ -696,35 +722,49 @@ export function createJudgePanelScorer(options: CreateJudgePanelScorerOptions = 
       spec.config.aggregation === "median" ? "median" : "mean";
     const minSuccessfulJudges = resolvePositiveInt(spec.config.minSuccessfulJudges, 1);
     const messages = buildJudgeMessages(ctx);
+    const attribution = buildJudgeAttribution(ctx);
 
-    const panelVotes: EvalScorerPanelVote[] = await Promise.all(
-      rawRoutes.map(async (route): Promise<EvalScorerPanelVote> => {
+    interface PanelMemberOutcome {
+      vote: EvalScorerPanelVote;
+      usage?: EvalUsageMetrics;
+    }
+
+    const outcomes: PanelMemberOutcome[] = await Promise.all(
+      rawRoutes.map(async (route): Promise<PanelMemberOutcome> => {
         const voteStart = performance.now();
-        const request = buildStructuredJudgeRequest(messages, route, spec, signal);
+        const request = buildStructuredJudgeRequest(messages, route, spec, signal, attribution);
         try {
           const structured = await router.completeObject(request);
           const verdict = normalizeJudgeVerdict(structured.value);
+          const usage = extractCompletionUsage(structured.completion, { router });
           return {
-            provider: structured.completion.route.provider,
-            model: structured.completion.route.model,
-            score: verdict.score,
-            passed: verdict.score >= threshold,
-            reason: verdict.reason,
-            latencyMs: Math.max(0, Math.round(performance.now() - voteStart)),
+            vote: {
+              provider: structured.completion.route.provider,
+              model: structured.completion.route.model,
+              score: verdict.score,
+              passed: verdict.score >= threshold,
+              reason: verdict.reason,
+              latencyMs: Math.max(0, Math.round(performance.now() - voteStart)),
+            },
+            ...(usage !== undefined ? { usage } : {}),
           };
         } catch (err) {
           return {
-            provider: route.provider ?? "unknown",
-            model: route.model ?? "unknown",
-            score: 0,
-            passed: false,
-            latencyMs: Math.max(0, Math.round(performance.now() - voteStart)),
-            error: sanitizeJudgeError(err),
+            vote: {
+              provider: route.provider ?? "unknown",
+              model: route.model ?? "unknown",
+              score: 0,
+              passed: false,
+              latencyMs: Math.max(0, Math.round(performance.now() - voteStart)),
+              error: sanitizeJudgeError(err),
+            },
           };
         }
       }),
     );
 
+    const panelVotes = outcomes.map((outcome) => outcome.vote);
+    const panelUsage = mergeEvalUsage(...outcomes.map((outcome) => outcome.usage));
     const successfulVotes = panelVotes.filter((vote) => vote.error === undefined);
     const panelSpread = computePanelSpread(successfulVotes);
     const panelAgreement = computePanelAgreement(successfulVotes);
@@ -741,6 +781,7 @@ export function createJudgePanelScorer(options: CreateJudgePanelScorerOptions = 
         panelVotes,
         panelSpread,
         panelAgreement,
+        ...(panelUsage !== undefined ? { usage: panelUsage } : {}),
       };
     }
 
@@ -770,6 +811,7 @@ export function createJudgePanelScorer(options: CreateJudgePanelScorerOptions = 
       panelVotes,
       panelSpread,
       panelAgreement,
+      ...(panelUsage !== undefined ? { usage: panelUsage } : {}),
     };
   };
 }

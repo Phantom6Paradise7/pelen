@@ -400,6 +400,27 @@ export interface EvalScorerSpec {
 }
 
 /**
+ * Token counts and estimated cost recorded for an Eval Target, Eval Scorer or Eval Run.
+ *
+ * @remarks Every numeric field is finite and non-negative when present. `cachedInputTokens` is the
+ * cached subset of `inputTokens` and is never folded into input or output totals again.
+ * `costIncomplete` is `true` when token-bearing usage lacked pricing or combined priced and
+ * unpriced entries.
+ */
+export interface EvalUsageMetrics {
+  /** Input tokens consumed, including cached input tokens. */
+  inputTokens?: number;
+  /** Output tokens produced. */
+  outputTokens?: number;
+  /** Cached subset of `inputTokens`, when reported by the provider. */
+  cachedInputTokens?: number;
+  /** Estimated cost in US dollars based on configured pricing rates. */
+  costUsd?: number;
+  /** Whether `costUsd` is partial or absent because at least one token-bearing contribution had no usable price. */
+  costIncomplete?: boolean;
+}
+
+/**
  * Vote of one judge in a Judge Panel.
  */
 export interface EvalScorerPanelVote {
@@ -447,6 +468,8 @@ export interface EvalScorerResult {
   panelAgreement?: number;
   /** Kind-specific scoring details. */
   details?: Readonly<Record<string, unknown>>;
+  /** Token usage and estimated cost recorded by this Eval Scorer, such as an LLM/VLM judge or Judge Panel. */
+  usage?: EvalUsageMetrics;
   /** Free-form host metadata. */
   metadata?: Record<string, unknown>;
 }
@@ -503,11 +526,13 @@ export interface EvalTargetOutput {
   refused?: boolean;
   /** Target latency in milliseconds. */
   latencyMs: number;
-  /** Input tokens consumed. */
+  /** Input tokens consumed, including cached input tokens. */
   inputTokens?: number;
   /** Output tokens produced. */
   outputTokens?: number;
-  /** Cost in US dollars. */
+  /** Cached subset of `inputTokens`, when reported by the provider. */
+  cachedInputTokens?: number;
+  /** Estimated cost in US dollars. */
   costUsd?: number;
   /** Provider that served the request. */
   provider?: string;
@@ -624,17 +649,21 @@ export interface EvalRunMetrics {
     /** Mean latency. */
     mean: number;
   };
-  /** Token usage totals. */
+  /** Legacy target-output token totals preserved for historical compatibility. */
   tokens: {
-    /** Input tokens. */
+    /** Target input tokens. */
     input: number;
-    /** Output tokens. */
+    /** Target output tokens. */
     output: number;
-    /** Input plus output tokens. */
+    /** Target input plus output tokens. */
     total: number;
   };
-  /** Total cost in US dollars. */
+  /** Legacy target-output cost in US dollars preserved for historical compatibility. */
   costUsd: number;
+  /** Aggregate token usage and estimated cost across Eval Scorers, omitted when no scorer reported usage. */
+  scorerUsage?: EvalUsageMetrics;
+  /** Combined token usage and estimated cost across Eval Target outputs and Eval Scorers, omitted when neither reported usage. */
+  combinedUsage?: EvalUsageMetrics;
   /** Per-scorer summaries keyed by scorer identifier. */
   byScorer: Record<string, EvalScorerMetricSummary>;
 }

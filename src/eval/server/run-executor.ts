@@ -142,6 +142,7 @@ function computeWeightedScore(
 
 async function executeScorerSafely(
   deps: RunExecutorDeps,
+  runId: string,
   spec: EvalScorerSpec,
   evalCase: EvalCase,
   output: EvalTargetOutput,
@@ -157,6 +158,7 @@ async function executeScorerSafely(
           output,
           spec,
           signal,
+          runId,
           ...(deps.router !== undefined ? { router: deps.router } : {}),
         }),
       signal,
@@ -209,7 +211,7 @@ async function runScorerBatch(
     if (active.cancelled || runSignal.aborted) {
       return { aborted: true, hardFailed };
     }
-    const sr = await executeScorerSafely(deps, spec, evalCase, output, caseSignal);
+    const sr = await executeScorerSafely(deps, runId, spec, evalCase, output, caseSignal);
     if (active.cancelled || runSignal.aborted) {
       return { aborted: true, hardFailed };
     }

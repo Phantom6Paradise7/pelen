@@ -675,7 +675,7 @@ export function createEvalCopilotTools(
 }
 
 /**
- * Creates the Eval Copilot: an `AgentDefinition` wired with the seven Eval Copilot tools and curation instructions.
+ * Creates the Eval Copilot: an `AgentDefinition` wired with the seven Eval Copilot tools, curation instructions and `{ scope: "eval", tags: { role: "copilot" } }` Usage Attribution.
  *
  * @param options - Eval Engine, tool options and agent overrides.
  * @returns An `AgentDefinition` named `eval-copilot` by default, ready for a chat handler's `agent` option.
@@ -708,5 +708,9 @@ export function createEvalCopilotAgent(options: CreateEvalCopilotAgentOptions): 
     tools,
     ...(options.route !== undefined ? { route: options.route } : {}),
     maxToolSteps: options.maxToolSteps ?? 8,
+    usageAttribution: {
+      scope: "eval",
+      tags: { role: "copilot" },
+    },
   });
 }

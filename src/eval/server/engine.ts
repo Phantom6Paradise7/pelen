@@ -241,7 +241,7 @@ export interface EvalEngine {
    */
   deleteScorer(scorerId: string): Promise<void>;
   /**
-   * Runs one scorer spec against a draft case and output without persisting anything.
+   * Runs one scorer spec against a draft case and output without persisting anything or inventing a `runId`.
    *
    * @throws {@link EvalEngineError} Rejects with code `bad_request` when the preview request is invalid.
    */

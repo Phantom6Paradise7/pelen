@@ -356,6 +356,7 @@ export function validateTargetOutput(
   assertOptionalBoolean(output.refused, `${fieldPrefix}.refused`);
   assertOptionalNonNegativeNumber(output.inputTokens, `${fieldPrefix}.inputTokens`);
   assertOptionalNonNegativeNumber(output.outputTokens, `${fieldPrefix}.outputTokens`);
+  assertOptionalNonNegativeNumber(output.cachedInputTokens, `${fieldPrefix}.cachedInputTokens`);
   assertOptionalNonNegativeNumber(output.costUsd, `${fieldPrefix}.costUsd`);
   assertOptionalString(output.provider, `${fieldPrefix}.provider`);
   assertOptionalString(output.model, `${fieldPrefix}.model`);
