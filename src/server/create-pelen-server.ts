@@ -45,11 +45,11 @@ import type {
 } from "./types.js";
 
 /** Feature slots in construction order: settings first, so chat can pin the settings Model Override. */
-const SLOT_ORDER = ["settings", "chat", "system", "eval"] as const;
+const SLOT_ORDER = ["settings", "chat", "usage", "system", "eval"] as const;
 /** Feature slots in match/report order. */
-const ROUTE_SLOT_ORDER = ["chat", "settings", "system", "eval"] as const;
+const ROUTE_SLOT_ORDER = ["chat", "settings", "usage", "system", "eval"] as const;
 /** Canonical order of `health.features`. */
-const CANONICAL: readonly PelenFeatureName[] = ["chat", "sessions", "settings", "system", "eval"];
+const CANONICAL: readonly PelenFeatureName[] = ["chat", "sessions", "settings", "usage", "system", "eval"];
 const BODY_METHODS: ReadonlySet<string> = new Set(["POST", "PUT", "PATCH"]);
 const VALID_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]);
 const DEFAULT_MAX_BODY_BYTES = 1_048_576;
@@ -70,6 +70,7 @@ interface CompiledRoute extends Omit<InternalRoute, "feature"> {
 const FACTORY_OF: Record<Slot, string> = {
   settings: "aiSettingsFeature",
   chat: "chatFeature",
+  usage: "usageFeature",
   system: "systemFeature",
   eval: "evalFeature",
 };
@@ -216,8 +217,8 @@ function manifestPath(basePath: string, pattern: string): string {
  *   origin without a path, wildcard or trailing slash.
  * - `heartbeatMs` is negative or non-finite, the health options are invalid, or a supplied
  *   `authorize`, `onError` or `health.details` callback is not a function.
- * - A feature occupies the wrong slot or cannot mount, for example when chat in Router mode
- *   or AI Settings has no Router.
+ * - A feature occupies the wrong slot or cannot mount, for example when chat in Router mode,
+ *   AI Settings or usage reporting has no Router (or no Router usage facade).
  * - A pattern is invalid or two routes share a method and pattern. For example, `/a/:x` and
  *   `/a/:y` conflict, but `/eval/copilot` may shadow part of `/eval/*`.
  * - `routes` is not an array of Custom Routes with supported methods and callable handlers.

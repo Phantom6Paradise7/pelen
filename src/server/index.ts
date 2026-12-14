@@ -9,6 +9,7 @@ export { createPelenServer } from "./create-pelen-server.js";
 export { chatRoute, type ChatRouteOptions } from "./chat-route.js";
 export { chatFeature, type ChatFeatureOptions } from "./features/chat.js";
 export { aiSettingsFeature, type AiSettingsFeatureOptions } from "./features/settings.js";
+export { usageFeature, type UsageFeatureOptions } from "./features/usage.js";
 export { systemFeature, type SystemFeatureOptions } from "./features/system.js";
 export { evalFeature, type EvalFeatureOptions } from "./features/eval.js";
 export type {

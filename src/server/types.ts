@@ -17,7 +17,7 @@ type MaybePromise<T> = T | Promise<T>;
  * const mounted: PelenFeatureName[] = ["chat", "sessions", "settings"];
  * ```
  */
-export type PelenFeatureName = "chat" | "sessions" | "settings" | "system" | "eval";
+export type PelenFeatureName = "chat" | "sessions" | "settings" | "usage" | "system" | "eval";
 
 /**
  * HTTP methods a Pelen Server route can declare. `OPTIONS` is never routable (no CORS responder in
@@ -138,7 +138,7 @@ export interface PelenHealthPayload {
   status: "ok";
   /** The installed `@pelen/kit` version (`PELEN_VERSION`). */
   version: string;
-  /** Mounted Pelen Features, in canonical order (`chat, sessions, settings, system, eval`). */
+  /** Mounted Pelen Features, in canonical order (`chat, sessions, settings, usage, system, eval`). */
   features: readonly PelenFeatureName[];
   /** Extra public fields from {@link PelenHealthOptions.details}. */
   [key: string]: unknown;
@@ -199,7 +199,7 @@ declare const ctxVariance: unique symbol;
 
 /**
  * Opaque Pelen Feature created by a `*Feature()` factory; mount it in the matching
- * `createPelenServer` slot (`chat`, `settings`, `system` or `eval`). Invariant in `Ctx`, so a feature
+ * `createPelenServer` slot (`chat`, `settings`, `usage`, `system` or `eval`). Invariant in `Ctx`, so a feature
  * built for one principal type cannot be mounted on a server with another.
  *
  * @typeParam Name - The slot the feature belongs to.
@@ -329,7 +329,7 @@ interface PelenServerBaseOptions<Ctx> {
    */
   basePath?: string;
   /**
-   * Shared Router for `chatFeature`/`aiSettingsFeature` when they don't pass their own.
+   * Shared Router for `chatFeature`, `aiSettingsFeature` and `usageFeature` when they don't pass their own.
    * @default undefined
    */
   router?: Router;
@@ -366,6 +366,11 @@ interface PelenServerBaseOptions<Ctx> {
    * @default undefined
    */
   settings?: PelenFeature<"settings", Ctx>;
+  /**
+   * The read-only usage reporting Pelen Feature (`usageFeature()`).
+   * @default undefined
+   */
+  usage?: PelenFeature<"usage", Ctx>;
   /**
    * The system telemetry Pelen Feature (`systemFeature()`).
    * @default undefined
