@@ -392,7 +392,7 @@ export function buildGeminiRequest(
 
             const callId = nonEmptyString(call.id);
             const callName = nonEmptyString(call.name);
-            if (callId === undefined || callName === undefined || nextPending.has(callId)) {
+            if (callId === undefined || callName === undefined || nextPending.has(call.id)) {
               throw new PelenError("invalid_request", { route });
             }
 

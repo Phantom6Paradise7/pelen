@@ -74,16 +74,67 @@ describe("Gemini error normalization", () => {
     await expect(readGeminiErrorBody(new Response(body))).resolves.toBeUndefined();
     expect(cancel).toHaveBeenCalled();
   });
+  it("returns undefined cleanly when error response body is already locked", async () => {
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"error":true}'));
+        controller.close();
+      },
+    });
+    const response = new Response(body);
+    const reader = response.body!.getReader();
+    try {
+      await expect(readGeminiErrorBody(response)).resolves.toBeUndefined();
+    } finally {
+      await reader.cancel();
+      reader.releaseLock();
+    }
+  });
   it("maps network and abort failures", () => {
     expect(mapGeminiTransportError(new TypeError("network"), {}).code).toBe("provider_unavailable");
     const controller = new AbortController(); controller.abort();
     expect(mapGeminiTransportError(new Error("fetch failed"), { signal: controller.signal }).code).toBe("aborted");
   });
   it("redacts upstream canaries from every error surface", () => {
-    const canary = "CANARY_SECRET https://user:pass@example.test/private?key=TOPSECRET";
-    const err = classifyGeminiFailure({ status: 400, payload: { error: { status: "INVALID_ARGUMENT", message: canary } }, route: { provider: "google", model: canary } });
-    for (const surface of [err.message, err.hint ?? "", JSON.stringify(err.toJSON()), String((err as Error & { cause?: unknown }).cause ?? "")]) expect(surface).not.toContain(canary);
-    expect(JSON.stringify(err.toJSON())).not.toContain("TOPSECRET");
+    const secrets = [
+      "UPSTREAM_CANARY",
+      "AIzaFakeKey123",
+      "https://generativelanguage.googleapis.com/v1beta/secret",
+    ] as const;
+    const err = classifyGeminiFailure({
+      status: 400,
+      payload: {
+        error: {
+          status: "INVALID_ARGUMENT",
+          message: secrets.join(" "),
+          details: [
+            {
+              "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+              reason: "BAD_REQUEST",
+              metadata: {
+                canary: secrets[0],
+                apiKey: secrets[1],
+                url: secrets[2],
+              },
+            },
+          ],
+        },
+      },
+      route: { provider: "gemini", model: "gemini-4-hydrogen" },
+    });
+    const cause = (err as Error & { cause?: unknown }).cause;
+    expect(cause).toBeUndefined();
+    const surfaces = [
+      err.message,
+      err.hint ?? "",
+      JSON.stringify(err.toJSON()),
+      String(cause ?? ""),
+    ];
+    for (const secret of secrets) {
+      for (const surface of surfaces) {
+        expect(surface).not.toContain(secret);
+      }
+    }
   });
 });
 
@@ -97,25 +148,82 @@ describe("Gemini request translation", () => {
     const built = buildGeminiRequest(request([
       { role: "system", content: "first" }, { role: "system", content: "second" },
       { role: "user", content: [
-        { type: "text", text: "caption" }, { type: "image", source: { type: "base64", data: "aW1n" } },
+        { type: "text", text: "caption" },
+        { type: "image", source: { type: "base64", data: "aW1n" } },
         { type: "image", mediaType: "image/png", source: { type: "url", url: "https://img.test/a" } },
+        { type: "image", source: { type: "url", url: "https://img.test/b" } },
         { type: "file", mediaType: "application/pdf", source: { type: "base64", data: "cGRm" } },
         { type: "file", mediaType: "audio/mpeg", source: { type: "url", url: "https://audio.test/a" } },
         { type: "file", mediaType: "video/mp4", source: { type: "base64", data: "dmlk" } },
       ] },
     ], { maxTokens: 42, temperature: 0, responseFormat: { type: "json_schema", name: "answer", schema: { type: "object" } } }));
     expect(built.systemInstruction).toEqual({ parts: [{ text: "first" }, { text: "second" }] });
-    expect(built.contents).toHaveLength(1);
+    expect(built.contents).toEqual([
+      {
+        role: "user",
+        parts: [
+          { text: "caption" },
+          { inlineData: { mimeType: "image/jpeg", data: "aW1n" } },
+          { fileData: { fileUri: "https://img.test/a", mimeType: "image/png" } },
+          { fileData: { fileUri: "https://img.test/b" } },
+          { inlineData: { mimeType: "application/pdf", data: "cGRm" } },
+          { fileData: { fileUri: "https://audio.test/a", mimeType: "audio/mpeg" } },
+          { inlineData: { mimeType: "video/mp4", data: "dmlk" } },
+        ],
+      },
+    ]);
     expect(built.generationConfig).toMatchObject({ maxOutputTokens: 42, temperature: 0, responseMimeType: "application/json", responseJsonSchema: { type: "object" } });
-    expect(() => buildGeminiRequest(request([{ role: "system", content: [{ type: "image", source: { type: "base64", data: "a" } }] }]))).toThrowError(expect.objectContaining({ code: "unsupported_capability" }));
+    let systemErr: unknown;
+    try {
+      buildGeminiRequest(request([{ role: "system", content: [{ type: "image", source: { type: "base64", data: "a" } }] }]));
+    } catch (err) {
+      systemErr = err;
+    }
+    expect(systemErr).toMatchObject({ code: "unsupported_capability" });
+    expect(isNonResponseFormatCapabilityError(systemErr)).toBe(true);
   });
-  it.each(["auto", "none", "required"] as const)("maps tool choice %s", (choice) => {
-    const result = buildGeminiRequest(request([{ role: "user", content: "go" }], { tools: [{ name: "lookup", inputSchema: { type: "object" } }], toolChoice: choice }));
-    expect(result.toolConfig).toBeDefined();
+  it.each([
+    ["auto", { functionCallingConfig: { mode: "AUTO" } }],
+    ["none", { functionCallingConfig: { mode: "NONE" } }],
+    ["required", { functionCallingConfig: { mode: "ANY" } }],
+  ] as const)("maps tool choice %s", (choice, expected) => {
+    const result = buildGeminiRequest(request([{ role: "user", content: "go" }], { tools: [{ name: "weather", inputSchema: { type: "object" } }], toolChoice: choice }));
+    expect(result.toolConfig).toEqual(expected);
   });
   it("maps named tool choice and rejects missing declarations", () => {
-    expect(buildGeminiRequest(request([{ role: "user", content: "go" }], { tools: [{ name: "lookup", inputSchema: {} }], toolChoice: { name: "lookup" } })).toolConfig).toBeDefined();
+    expect(
+      buildGeminiRequest(request([{ role: "user", content: "go" }], { tools: [{ name: "weather", inputSchema: {} }], toolChoice: { name: "weather" } })).toolConfig,
+    ).toEqual({ functionCallingConfig: { mode: "ANY", allowedFunctionNames: ["weather"] } });
     expect(() => buildGeminiRequest(request([{ role: "user", content: "go" }], { toolChoice: { name: "missing" } }))).toThrowError(expect.objectContaining({ code: "invalid_request" }));
+  });
+  it("rejects duplicate assistant tool call IDs using exact raw IDs (including padded IDs)", () => {
+    expect(() => buildGeminiRequest(request([
+      { role: "assistant", toolCalls: [
+        { id: "dup", name: "a", arguments: "{}" },
+        { id: "dup", name: "b", arguments: "{}" },
+      ] },
+    ]))).toThrowError(expect.objectContaining({ code: "invalid_request" }));
+    expect(() => buildGeminiRequest(request([
+      { role: "assistant", toolCalls: [
+        { id: " dup ", name: "a", arguments: "{}" },
+        { id: " dup ", name: "b", arguments: "{}" },
+      ] },
+    ]))).toThrowError(expect.objectContaining({ code: "invalid_request" }));
+    const distinctPadded = buildGeminiRequest(request([
+      { role: "assistant", toolCalls: [
+        { id: "dup", name: "first", arguments: "{}" },
+        { id: " dup ", name: "second", arguments: "{}" },
+      ] },
+      { role: "tool", toolCallId: " dup ", content: "padded-result" },
+      { role: "tool", toolCallId: "dup", content: "unpadded-result" },
+    ]));
+    expect(distinctPadded.contents[1]).toEqual({
+      role: "user",
+      parts: [
+        { functionResponse: { name: "first", response: { result: "unpadded-result" } } },
+        { functionResponse: { name: "second", response: { result: "padded-result" } } },
+      ],
+    });
   });
   it("replays signed calls in call order and validates results", () => {
     const replay = buildGeminiRequest(request([
@@ -186,7 +294,7 @@ describe("Gemini completion normalization", () => {
     ["IMAGE_SAFETY", true, "content_filter"],
     ["IMAGE_PROHIBITED_CONTENT", true, "content_filter"],
     ["IMAGE_RECITATION", true, "content_filter"],
-    ["MODEL_ARMOR", true, "content_filter"],
+    ["MODEL_ARMOR", true, "unknown"],
     ["OTHER", false, "unknown"],
     ["MALFORMED_FUNCTION_CALL", false, "unknown"],
     ["UNEXPECTED_TOOL_CALL", false, "unknown"],

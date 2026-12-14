@@ -163,12 +163,13 @@ export async function readGeminiErrorBody(response: Response): Promise<unknown> 
     return undefined;
   }
 
-  const reader = response.body.getReader();
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   const decoder = new TextDecoder("utf-8", { fatal: false });
   let totalBytes = 0;
   let text = "";
 
   try {
+    reader = response.body.getReader();
     while (true) {
       const { done, value } = await reader.read();
       if (done) {
@@ -189,11 +190,11 @@ export async function readGeminiErrorBody(response: Response): Promise<unknown> 
 
     text += decoder.decode();
   } catch {
-    await reader.cancel().catch(() => undefined);
+    await reader?.cancel().catch(() => undefined);
     return undefined;
   } finally {
     try {
-      reader.releaseLock();
+      reader?.releaseLock();
     } catch {
       // Lock already released or stream closed.
     }

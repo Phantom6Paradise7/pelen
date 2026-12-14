@@ -21,7 +21,6 @@ const CONTENT_FILTER_FINISH_REASONS = new Set([
   "IMAGE_SAFETY",
   "IMAGE_PROHIBITED_CONTENT",
   "IMAGE_RECITATION",
-  "MODEL_ARMOR",
 ]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
