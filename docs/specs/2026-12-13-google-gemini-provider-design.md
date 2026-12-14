@@ -1,8 +1,8 @@
 # Native Google Gemini Provider Design Spec
 
-**Date:** 2026-12-13  
-**Status:** auto-approve: true ("full auto / full approval mode (auto-approve: true)")  
-**Risk Tier:** T3 (escalated from T2: credential resolution / secret non-leakage boundary and core public `Protocol`/transport interface)  
+**Date:** 2026-12-13
+**Status:** auto-approve: true ("full auto / full approval mode (auto-approve: true)")
+**Risk Tier:** T3 (escalated from T2: credential resolution / secret non-leakage boundary and core public `Protocol`/transport interface)
 **ADR:** [ADR-0021](../adr/0021-google-gemini-native-transport.md)
 
 ---

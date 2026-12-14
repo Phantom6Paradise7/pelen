@@ -1658,4 +1658,3 @@ describe("GoogleGeminiTransport.probe", () => {
     expect(stub.requests).toHaveLength(0);
   });
 });
-

@@ -67,6 +67,8 @@ describe("public package API", () => {
         "readEnv",
         "anthropic",
         "openai",
+        "gemini",
+        "DEFAULT_GEMINI_BASE_URL",
         "opencodeGo",
         "custom",
         "openaiCompatible",

@@ -2,6 +2,7 @@
 
 exports[`public package API > exports stable entrypoint surfaces 1`] = `
 [
+  "DEFAULT_GEMINI_BASE_URL",
   "DEFAULT_MODEL_PRICING",
   "KNOWN_MODELS",
   "KNOWN_MODEL_PATTERNS",
@@ -19,6 +20,7 @@ exports[`public package API > exports stable entrypoint surfaces 1`] = `
   "estimateUsageCostUsd",
   "evaluateProviderBudget",
   "findKnownModels",
+  "gemini",
   "getKnownModel",
   "isCurrentModelId",
   "isDefinedTool",
@@ -49,6 +51,7 @@ exports[`public package API > exports stable entrypoint surfaces 1`] = `
 
 exports[`public package API > exports stable entrypoint surfaces 2`] = `
 [
+  "DEFAULT_GEMINI_BASE_URL",
   "DEFAULT_MODEL_PRICING",
   "KNOWN_MODELS",
   "KNOWN_MODEL_PATTERNS",
@@ -66,6 +69,7 @@ exports[`public package API > exports stable entrypoint surfaces 2`] = `
   "estimateUsageCostUsd",
   "evaluateProviderBudget",
   "findKnownModels",
+  "gemini",
   "getKnownModel",
   "isCurrentModelId",
   "isDefinedTool",
