@@ -423,6 +423,89 @@ describe("GoogleGeminiTransport HTTP operations", () => {
     stub.assertExhausted();
   });
 
+  it("invokes default globalThis.fetch with globalThis as this and custom options.fetch with undefined this", async () => {
+    const originalFetch = globalThis.fetch;
+    const defaultReceivers: unknown[] = [];
+    const defaultFetch = function (this: unknown): Promise<Response> {
+      defaultReceivers.push(this);
+      return Promise.resolve(
+        new Response(JSON.stringify(basicCompletion), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    };
+
+    try {
+      globalThis.fetch = defaultFetch as typeof globalThis.fetch;
+      const defaultTransport = new GoogleGeminiTransport({
+        apiKey: API_KEY,
+        baseURL: BASE_URL,
+      });
+      await defaultTransport.complete(
+        requestFor({ messages: [{ role: "user", content: "Hello" }] }),
+      );
+      expect(defaultReceivers).toHaveLength(1);
+      expect(defaultReceivers[0]).toBe(globalThis);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+
+    const customReceivers: unknown[] = [];
+    const customFetch = function (this: unknown): Promise<Response> {
+      customReceivers.push(this);
+      return Promise.resolve(
+        new Response(JSON.stringify(basicCompletion), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    };
+    const customTransport = new GoogleGeminiTransport({
+      apiKey: API_KEY,
+      baseURL: BASE_URL,
+      fetch: customFetch as typeof globalThis.fetch,
+    });
+    await customTransport.complete(
+      requestFor({ messages: [{ role: "user", content: "Hello" }] }),
+    );
+    expect(customReceivers).toHaveLength(1);
+    expect(customReceivers[0]).toBeUndefined();
+    expect(customReceivers[0]).not.toBe(customTransport);
+  });
+
+  it("rejects circular or non-serializable tool schemas with invalid_request before fetch", async () => {
+    const circularSchema: Record<string, unknown> = { type: "object", properties: {} };
+    circularSchema.self = circularSchema;
+    const circularTool: ToolDefinition = {
+      name: "broken",
+      inputSchema: circularSchema,
+    };
+
+    const { transport, stub } = setup([jsonEntry(basicCompletion)]);
+    const completeError = await transport
+      .complete(
+        requestFor({
+          messages: [{ role: "user", content: "hi" }],
+          tools: [circularTool],
+        }),
+      )
+      .catch((caught: unknown) => caught);
+    expect(codeOf(completeError)).toBe("invalid_request");
+    expect(stub.requests).toHaveLength(0);
+
+    const { error: streamError } = await drain(
+      transport.stream(
+        requestFor({
+          messages: [{ role: "user", content: "hi" }],
+          tools: [circularTool],
+        }),
+      ),
+    );
+    expect(codeOf(streamError)).toBe("invalid_request");
+    expect(stub.requests).toHaveLength(0);
+  });
+
   it("passes the attempt signal to every request", async () => {
     const { transport, stub } = setup([jsonEntry(basicCompletion)]);
     const controller = new AbortController();
@@ -843,13 +926,14 @@ describe("GoogleGeminiTransport.complete", () => {
       remainingRequests: 12,
     });
 
-    const throwing = (): void => {
+    const throwing = vi.fn(() => {
       throw new Error("rate limit callback boom");
-    };
-    const { transport: second } = setup([jsonEntry(basicCompletion)], { onRateLimits: throwing });
+    });
+    const { transport: second } = setup([withHeaders], { onRateLimits: throwing });
     await expect(
       second.complete(requestFor({ messages: [{ role: "user", content: "hi" }] })),
     ).resolves.toMatchObject({ text: "Hello" });
+    expect(throwing).toHaveBeenCalledTimes(1);
   });
 
   it("rejects a pre-aborted attempt with aborted", async () => {
@@ -988,15 +1072,28 @@ describe("GoogleGeminiTransport.stream", () => {
 
   it("handles frames split across UTF-8 bytes and CRLF boundaries", async () => {
     const frames = [
-      { candidates: [{ content: { parts: [{ text: "cafe " }] } }] },
-      { candidates: [{ content: { parts: [{ text: "rocket" }] }, finishReason: "STOP" }] },
+      { candidates: [{ content: { parts: [{ text: "café " }] } }] },
+      { candidates: [{ content: { parts: [{ text: "🚀" }] }, finishReason: "STOP" }] },
     ];
     const raw = frames.map((frame) => `data: ${JSON.stringify(frame)}\r\n\r\n`).join("");
     const bytes = encoder.encode(raw);
+    const eAcuteIndex = bytes.indexOf(0xc3);
+    const crlfIndex = bytes.indexOf(0x0d);
+    const rocketIndex = bytes.indexOf(0xf0);
+    expect(eAcuteIndex).toBeGreaterThan(-1);
+    expect(crlfIndex).toBeGreaterThan(eAcuteIndex);
+    expect(rocketIndex).toBeGreaterThan(crlfIndex + 3);
+
+    // Split mid-UTF-8 ("é" = C3 A9, "🚀" = F0 9F 9A 80) and mid-CRLF ("\r\n\r\n").
+    const cuts = [eAcuteIndex + 1, crlfIndex + 1, crlfIndex + 3, rocketIndex + 2];
     const chunks: Uint8Array[] = [];
-    for (let index = 0; index < bytes.length; index += 5) {
-      chunks.push(bytes.slice(index, index + 5));
+    let start = 0;
+    for (const cut of cuts) {
+      chunks.push(bytes.slice(start, cut));
+      start = cut;
     }
+    chunks.push(bytes.slice(start));
+
     const cancel = vi.fn();
     const { transport } = setup([byteSseEntry(chunks, cancel)]);
 
@@ -1004,19 +1101,20 @@ describe("GoogleGeminiTransport.stream", () => {
       transport.stream(requestFor({ messages: [{ role: "user", content: "hi" }] })),
     );
 
-    expect(textOf(events)).toBe("cafe rocket");
+    expect(textOf(events)).toBe("café 🚀");
     expect(finishesOf(events)[0]?.reason).toBe("stop");
   });
 
-  it("strips inline think blocks when reasoning is strip", async () => {
-    const openTag = "<think" + ">";
-    const closeTag = "</think" + ">";
+  it("strips inline think blocks split across consecutive SSE frames when reasoning is strip", async () => {
     const { transport } = setup([
       sseEntry([
+        { candidates: [{ content: { parts: [{ text: "a<thi" }] } }] },
+        { candidates: [{ content: { parts: [{ text: "nk>sec" }] } }] },
+        { candidates: [{ content: { parts: [{ text: "ret</th" }] } }] },
         {
           candidates: [
             {
-              content: { parts: [{ text: `a${openTag}secret${closeTag}b` }] },
+              content: { parts: [{ text: "ink>b" }] },
               finishReason: "STOP",
             },
           ],
@@ -1208,6 +1306,69 @@ describe("GoogleGeminiTransport.stream failures and cancellation", () => {
     const { error } = await pending;
     expect(codeOf(error)).toBe("aborted");
     expect(cancel).toHaveBeenCalled();
+  });
+
+  it("throws aborted before yielding remaining buffered frame events or finish", async () => {
+    const frameController = new AbortController();
+    const { transport: frameTransport } = setup([
+      sseEntry([
+        {
+          candidates: [
+            {
+              content: {
+                parts: [
+                  { functionCall: { name: "weather", args: { city: "Paris" } } },
+                ],
+              },
+              finishReason: "STOP",
+            },
+          ],
+        },
+      ]),
+    ]);
+
+    const frameIter = frameTransport
+      .stream(
+        requestFor(
+          { messages: [{ role: "user", content: "weather?" }] },
+          { signal: frameController.signal },
+        ),
+      )[Symbol.asyncIterator]();
+
+    expect((await frameIter.next()).value?.type).toBe("start");
+    expect((await frameIter.next()).value?.type).toBe("tool-call-delta");
+    frameController.abort();
+    const midFrameError = await frameIter.next().catch((caught: unknown) => caught);
+    expect(codeOf(midFrameError)).toBe("aborted");
+
+    const finishController = new AbortController();
+    const { transport: finishTransport } = setup([
+      sseEntry([
+        {
+          candidates: [
+            {
+              content: { parts: [{ text: "hi<thi" }] },
+              finishReason: "STOP",
+            },
+          ],
+        },
+      ]),
+    ]);
+
+    const finishIter = finishTransport
+      .stream(
+        requestFor(
+          { messages: [{ role: "user", content: "hi" }], reasoning: "strip" },
+          { signal: finishController.signal },
+        ),
+      )[Symbol.asyncIterator]();
+
+    expect((await finishIter.next()).value?.type).toBe("start");
+    expect((await finishIter.next()).value).toEqual({ type: "text-delta", text: "hi" });
+    expect((await finishIter.next()).value).toEqual({ type: "text-delta", text: "<thi" });
+    finishController.abort();
+    const beforeFinishError = await finishIter.next().catch((caught: unknown) => caught);
+    expect(codeOf(beforeFinishError)).toBe("aborted");
   });
 
   it("cancels unread stream data on early iterator return", async () => {
