@@ -6,6 +6,7 @@ import type {
   RouteLadder,
   Router,
   ToolCall,
+  ToolCallProviderMetadata,
   ToolDefinition,
 } from "../../ai/types.js";
 import type { ChatUsage } from "../protocol.js";
@@ -57,6 +58,44 @@ export interface RouterStreamInput {
  */
 export type RouterStreamAdapter = (input: RouterStreamInput) => Promise<ChatModelTurn>;
 
+/**
+ * Turn-local replay metadata keyed by in-memory assistant {@link StoredChatMessage} identity,
+ * aligned by index with each assistant message's `toolCalls`.
+ *
+ * @internal
+ */
+export type TurnToolCallMetadata = ReadonlyMap<
+  StoredChatMessage,
+  readonly (ToolCallProviderMetadata | undefined)[]
+>;
+
+/**
+ * Internal turn result carrying opaque provider tool-call replay metadata separately from the
+ * clean {@link ChatModelTurn}.
+ *
+ * @internal
+ */
+export interface RouterStreamTurnWithMetadata {
+  readonly turn: ChatModelTurn;
+  readonly toolCallMetadata: readonly (ToolCallProviderMetadata | undefined)[];
+}
+
+function cloneToolCallMetadata(
+  metadata: ToolCallProviderMetadata | undefined,
+): ToolCallProviderMetadata | undefined {
+  if (metadata === undefined) {
+    return undefined;
+  }
+  const gemini = metadata.gemini;
+  if (gemini === undefined) {
+    return { ...metadata };
+  }
+  return {
+    ...metadata,
+    gemini: { ...gemini },
+  };
+}
+
 function serializeArgs(args: unknown): string {
   if (args === undefined) return "{}";
   try {
@@ -82,7 +121,11 @@ function parseArgs(raw: string): unknown {
   }
 }
 
-function toMessages(stored: readonly StoredChatMessage[], system?: string): Message[] {
+function toMessages(
+  stored: readonly StoredChatMessage[],
+  system?: string,
+  replayMetadata?: TurnToolCallMetadata,
+): Message[] {
   const out: Message[] = [];
   if (system !== undefined && system.length > 0) {
     out.push({ role: "system", content: system });
@@ -104,11 +147,16 @@ function toMessages(stored: readonly StoredChatMessage[], system?: string): Mess
         ...(m.ok === false ? { isError: true } : {}),
       });
     } else {
-      const toolCalls: ToolCall[] = (m.toolCalls ?? []).map((c) => ({
-        id: c.id,
-        name: c.name,
-        arguments: serializeArgs(c.args),
-      }));
+      const turnMetadata = replayMetadata?.get(m);
+      const toolCalls: ToolCall[] = (m.toolCalls ?? []).map((c, index) => {
+        const providerMetadata = cloneToolCallMetadata(turnMetadata?.[index]);
+        return {
+          id: c.id,
+          name: c.name,
+          arguments: serializeArgs(c.args),
+          ...(providerMetadata !== undefined ? { providerMetadata } : {}),
+        };
+      });
       if (m.content.length === 0 && toolCalls.length === 0) {
         continue;
       }
@@ -128,6 +176,72 @@ function toToolDefinitions(tools: readonly ChatToolDefinition[]): ToolDefinition
     ...(t.description !== undefined ? { description: t.description } : {}),
     inputSchema: t.parameters,
   }));
+}
+
+/**
+ * Streams one model turn from `Router.stream()`, reattaching any turn-local tool-call replay
+ * metadata on outgoing assistant history and returning newly emitted metadata separately from
+ * the clean {@link ChatModelTurn}.
+ *
+ * @internal
+ */
+export async function streamRouterTurnInternal(
+  input: RouterStreamInput,
+  replayMetadata?: TurnToolCallMetadata,
+): Promise<RouterStreamTurnWithMetadata> {
+  const request: CompletionRequest = {
+    messages: toMessages(input.messages, input.system, replayMetadata),
+    signal: input.signal,
+    ...(input.tools.length > 0 ? { tools: toToolDefinitions(input.tools) } : {}),
+    ...(input.route !== undefined
+      ? { provider: input.route.provider, model: input.route.model }
+      : {}),
+    ...(input.ladder !== undefined ? { ladder: input.ladder } : {}),
+  };
+
+  const turn: ChatModelTurn = { text: "", reasoning: "", toolCalls: [], finish: "stop" };
+  const toolCallMetadata: (ToolCallProviderMetadata | undefined)[] = [];
+  for await (const event of input.router.stream(request)) {
+    switch (event.type) {
+      case "start":
+        turn.route = { provider: event.route.provider, model: event.route.model };
+        break;
+      case "text-delta":
+        if (event.text.length > 0) {
+          turn.text += event.text;
+          input.onText(event.text);
+        }
+        break;
+      case "reasoning-delta":
+        if (event.text.length > 0) {
+          turn.reasoning += event.text;
+          input.onReasoning(event.text);
+        }
+        break;
+      case "tool-call":
+        turn.toolCalls.push({
+          id: event.toolCall.id,
+          name: event.toolCall.name,
+          args: parseArgs(event.toolCall.arguments),
+        });
+        toolCallMetadata.push(cloneToolCallMetadata(event.toolCall.providerMetadata));
+        break;
+      case "finish":
+        turn.finish = event.reason;
+        turn.route = { provider: event.route.provider, model: event.route.model };
+        if (event.usage !== undefined) {
+          const usage: ChatUsage = {};
+          if (event.usage.inputTokens !== undefined) usage.inputTokens = event.usage.inputTokens;
+          if (event.usage.outputTokens !== undefined) usage.outputTokens = event.usage.outputTokens;
+          if (event.usage.totalTokens !== undefined) usage.totalTokens = event.usage.totalTokens;
+          turn.usage = usage;
+        }
+        break;
+      default:
+        break;
+    }
+  }
+  return { turn, toolCallMetadata };
 }
 
 /**
@@ -157,56 +271,5 @@ function toToolDefinitions(tools: readonly ChatToolDefinition[]): ToolDefinition
  * console.log(turn.finish, turn.usage?.totalTokens);
  * ```
  */
-export const defaultRouterStreamAdapter: RouterStreamAdapter = async (input) => {
-  const request: CompletionRequest = {
-    messages: toMessages(input.messages, input.system),
-    signal: input.signal,
-    ...(input.tools.length > 0 ? { tools: toToolDefinitions(input.tools) } : {}),
-    ...(input.route !== undefined
-      ? { provider: input.route.provider, model: input.route.model }
-      : {}),
-    ...(input.ladder !== undefined ? { ladder: input.ladder } : {}),
-  };
-
-  const turn: ChatModelTurn = { text: "", reasoning: "", toolCalls: [], finish: "stop" };
-  for await (const event of input.router.stream(request)) {
-    switch (event.type) {
-      case "start":
-        turn.route = { provider: event.route.provider, model: event.route.model };
-        break;
-      case "text-delta":
-        if (event.text.length > 0) {
-          turn.text += event.text;
-          input.onText(event.text);
-        }
-        break;
-      case "reasoning-delta":
-        if (event.text.length > 0) {
-          turn.reasoning += event.text;
-          input.onReasoning(event.text);
-        }
-        break;
-      case "tool-call":
-        turn.toolCalls.push({
-          id: event.toolCall.id,
-          name: event.toolCall.name,
-          args: parseArgs(event.toolCall.arguments),
-        });
-        break;
-      case "finish":
-        turn.finish = event.reason;
-        turn.route = { provider: event.route.provider, model: event.route.model };
-        if (event.usage !== undefined) {
-          const usage: ChatUsage = {};
-          if (event.usage.inputTokens !== undefined) usage.inputTokens = event.usage.inputTokens;
-          if (event.usage.outputTokens !== undefined) usage.outputTokens = event.usage.outputTokens;
-          if (event.usage.totalTokens !== undefined) usage.totalTokens = event.usage.totalTokens;
-          turn.usage = usage;
-        }
-        break;
-      default:
-        break;
-    }
-  }
-  return turn;
-};
+export const defaultRouterStreamAdapter: RouterStreamAdapter = async (input) =>
+  (await streamRouterTurnInternal(input)).turn;

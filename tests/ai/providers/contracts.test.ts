@@ -3,9 +3,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createRouter,
   custom,
+  gemini,
   memoryCooldownStore,
   opencodeGo,
 } from "../../../src/ai/index.js";
+import { createRuntimeProvider } from "../../../src/ai/providers/index.js";
+import { GoogleGeminiTransport } from "../../../src/ai/transports/google-gemini.js";
 import type { Transport } from "../../../src/ai/types.js";
 import { createRecordingFetch, sseData } from "../helpers/fetch.js";
 import { fakeTransport } from "../helpers/fake-transport.js";
@@ -339,6 +342,61 @@ describe("OpenCode Go MissingSessionID stream Fallback boundaries", () => {
     await expect((async () => { for await (const event of router.stream(REQUEST)) seen.push(event); })()).rejects.toMatchObject({ code: "configuration" });
     expect(seen.some((event) => event.type === "text-delta")).toBe(true);
     expect(backup.streamRequests).toHaveLength(0);
+  });
+});
+
+describe("Gemini Runtime Provider wiring", () => {
+  it("selects the native Gemini transport and one discovery adapter for an explicit key", async () => {
+    const recording = createRecordingFetch([]);
+    const runtime = createRuntimeProvider(
+      gemini({
+        id: "research",
+        defaultModel: "gemini-4-hydrogen",
+        apiKey: "fake-google-key",
+        fetch: recording.fetch,
+      }),
+    );
+
+    expect(runtime.id).toBe("research");
+    await expect(runtime.isConfigured()).resolves.toBe(true);
+
+    const adapters = runtime.discoveryAdapters("fake-google-key");
+    expect(adapters).toHaveLength(1);
+    expect(adapters[0]!()).toBeInstanceOf(GoogleGeminiTransport);
+    expect(runtime.discoveryAdapters(undefined)).toEqual([]);
+
+    const transport = await runtime.transportFor({
+      provider: "research",
+      model: "gemini-4-hydrogen",
+    });
+    expect(transport).toBeInstanceOf(GoogleGeminiTransport);
+    recording.assertExhausted();
+  });
+
+  it("reports unconfigured and rejects transportFor with a static auth hint when no key resolves", async () => {
+    const runtime = createRuntimeProvider(
+      gemini({ defaultModel: "gemini-4-hydrogen", env: {} }),
+    );
+
+    await expect(runtime.isConfigured()).resolves.toBe(false);
+
+    const error = await runtime
+      .transportFor({ provider: "gemini", model: "gemini-4-hydrogen" })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as { code?: string }).code).toBe("auth");
+    const hint = (error as { hint?: string }).hint ?? "";
+    expect(hint).toContain("GEMINI_API_KEY");
+    expect(hint).toContain("GOOGLE_API_KEY");
+    expect(hint).toContain("apiKey");
+  });
+
+  it("keeps OpenCode Go on exactly two discovery adapters", () => {
+    const runtime = createRuntimeProvider(
+      opencodeGo({ apiKey: "synthetic", defaultModel: CHAT_MODEL }),
+    );
+
+    expect(runtime.discoveryAdapters("synthetic")).toHaveLength(2);
   });
 });
 

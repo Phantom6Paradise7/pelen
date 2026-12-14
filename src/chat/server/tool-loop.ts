@@ -5,7 +5,7 @@ import {
   type ToolGuardrail,
 } from "../../ai/agents/guardrails.js";
 import { isToolMediaResult } from "../../ai/tools/define-tool.js";
-import type { Route, RouteLadder, Router } from "../../ai/types.js";
+import type { Route, RouteLadder, Router, ToolCallProviderMetadata } from "../../ai/types.js";
 import type {
   ChatEvent,
   ChatFinishReason,
@@ -19,8 +19,10 @@ import { isToolCustomResult, toolCustomResult } from "./custom-result.js";
 import { sanitizeChatError } from "./error-map.js";
 import {
   defaultRouterStreamAdapter,
+  streamRouterTurnInternal,
   type ChatModelTurn,
   type RouterStreamAdapter,
+  type RouterStreamInput,
 } from "./router-adapter.js";
 import type { ChatTool, EmitCustomPart, StoredChatMessage, StoredToolCall } from "./types.js";
 
@@ -250,6 +252,11 @@ export async function runToolLoopInternal<Ctx>(
   const maxToolSteps = o.maxToolSteps ?? DEFAULT_MAX_TOOL_STEPS;
   assertMaxToolSteps(maxToolSteps);
   const adapter = o.adapter ?? defaultRouterStreamAdapter;
+  const useDefaultAdapter = adapter === defaultRouterStreamAdapter;
+  const replayMetadata = new Map<
+    StoredChatMessage,
+    readonly (ToolCallProviderMetadata | undefined)[]
+  >();
   const tools = o.tools ?? [];
   const toolGuardrails = o.toolGuardrails ?? [];
   const outputGuardrails = o.outputGuardrails ?? [];
@@ -346,11 +353,12 @@ export async function runToolLoopInternal<Ctx>(
       let streamedText = "";
       let reasoning = "";
       let turn: ChatModelTurn;
+      let turnToolCallMetadata: readonly (ToolCallProviderMetadata | undefined)[] | undefined;
       try {
         if (o.signal.aborted) {
           throw abortError();
         }
-        turn = await adapter({
+        const streamInput: RouterStreamInput = {
           router: o.router,
           messages: [...history],
           ...(o.system !== undefined ? { system: o.system } : {}),
@@ -375,7 +383,14 @@ export async function runToolLoopInternal<Ctx>(
             reasoning += chunk;
             push("reasoning", chunk);
           },
-        });
+        };
+        if (useDefaultAdapter) {
+          const streamed = await streamRouterTurnInternal(streamInput, replayMetadata);
+          turn = streamed.turn;
+          turnToolCallMetadata = streamed.toolCallMetadata;
+        } else {
+          turn = await adapter(streamInput);
+        }
         if (streamPipeline.canStreamDirectly) {
           const tail = streamPipeline.flush();
           if (tail.length > 0) {
@@ -622,7 +637,14 @@ export async function runToolLoopInternal<Ctx>(
         throw abortError();
       }
 
-      const step = [assistant(finalText, turn.reasoning, turn.toolCalls), ...toolMessages];
+      const assistantMessage = assistant(finalText, turn.reasoning, turn.toolCalls);
+      if (
+        turnToolCallMetadata !== undefined &&
+        turnToolCallMetadata.some((metadata) => metadata !== undefined)
+      ) {
+        replayMetadata.set(assistantMessage, turnToolCallMetadata);
+      }
+      const step = [assistantMessage, ...toolMessages];
       produced.push(...step);
       history.push(...step);
       rounds += 1;

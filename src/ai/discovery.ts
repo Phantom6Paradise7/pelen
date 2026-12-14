@@ -3,6 +3,7 @@ import { PelenError } from "./errors.js";
 import { listKnownModels } from "./models.js";
 import {
   DEFAULT_ANTHROPIC_BASE_URL,
+  DEFAULT_GEMINI_BASE_URL,
   DEFAULT_OPENAI_BASE_URL,
   DEFAULT_OPENCODE_GO_ANTHROPIC_BASE_URL,
   DEFAULT_OPENCODE_GO_OPENAI_BASE_URL,
@@ -107,6 +108,7 @@ function knownCatalog(provider: RuntimeProvider): readonly ModelDefinition[] {
   const { config } = provider;
   const usesDefaults = config.kind === "openai" ? usesDefaultEndpoint(config.baseURL, DEFAULT_OPENAI_BASE_URL)
     : config.kind === "anthropic" ? usesDefaultEndpoint(config.baseURL, DEFAULT_ANTHROPIC_BASE_URL)
+    : config.kind === "gemini" ? usesDefaultEndpoint(config.baseURL, DEFAULT_GEMINI_BASE_URL)
     : config.kind === "opencode-go" &&
       usesDefaultEndpoint(config.openaiBaseURL, DEFAULT_OPENCODE_GO_OPENAI_BASE_URL) &&
       usesDefaultEndpoint(config.anthropicBaseURL, DEFAULT_OPENCODE_GO_ANTHROPIC_BASE_URL);
@@ -134,6 +136,7 @@ function eligibleModels(
     try {
       if (!matchesModel(id, config.allow)) continue;
       if (config.kind === "opencode-go") protocol = resolveOpenCodeProtocol(config, id);
+      else if (config.kind === "gemini") protocol = "google-gemini";
     } catch {
       continue;
     }
@@ -150,7 +153,7 @@ function eligibleModels(
       allowed: true,
       source,
       ...(typeof name === "string" ? { name } : {}),
-      ...(protocol === "openai-chat" || protocol === "anthropic-messages" ? { protocol } : {}),
+      ...(protocol === "openai-chat" || protocol === "anthropic-messages" || protocol === "google-gemini" ? { protocol } : {}),
       ...(Object.keys(capabilities).length > 0 ? { capabilities } : {}),
     });
   }

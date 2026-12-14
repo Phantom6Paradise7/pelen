@@ -19,7 +19,12 @@ export {
 export type { ChatToolLike } from "./agent-adapter.js";
 export * from "./error-map.js";
 export * from "./sse-response.js";
-export * from "./router-adapter.js";
+export {
+  defaultRouterStreamAdapter,
+  type ChatModelTurn,
+  type RouterStreamAdapter,
+  type RouterStreamInput,
+} from "./router-adapter.js";
 export {
   isAbortError,
   runToolLoop,

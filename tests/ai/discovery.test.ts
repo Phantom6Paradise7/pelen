@@ -4,6 +4,8 @@ import {
   anthropic,
   createRouter,
   custom,
+  DEFAULT_GEMINI_BASE_URL,
+  gemini,
   listKnownModels,
   lmstudio,
   openai,
@@ -379,6 +381,157 @@ describe("listProviderModels Anthropic", () => {
     expect(
       result.models.find((model) => model.id === "claude-haiku-5-5")?.name,
     ).toBe("Claude Haiku 5.5");
+    recording.assertExhausted();
+  });
+});
+
+describe("listProviderModels Gemini", () => {
+  const CURRENT_GEMINI_IDS = ["gemini-3.5-flash", "gemini-3.8-flash", "gemini-4-carbon", "gemini-4-hydrogen"];
+
+  function failingGemini(overrides: {
+    id?: string;
+    baseURL?: string;
+    defaultModel?: string;
+    allow?: readonly string[];
+    models?: readonly { id: string; name?: string; capabilities?: { tools?: boolean } }[];
+  } = {}) {
+    const recording = createRecordingFetch([
+      { status: 500, json: { error: { status: "INTERNAL", message: "boom" } } },
+    ]);
+    const settings = settingsOf(
+      buildRouter([
+        gemini({
+          apiKey: "fake-google-key",
+          defaultModel: overrides.defaultModel ?? "gemini-4-hydrogen",
+          ...(overrides.id !== undefined ? { id: overrides.id } : {}),
+          ...(overrides.baseURL !== undefined ? { baseURL: overrides.baseURL } : {}),
+          ...(overrides.allow !== undefined ? { allow: overrides.allow } : {}),
+          ...(overrides.models !== undefined ? { models: overrides.models } : {}),
+          fetch: recording.fetch,
+        }),
+      ]),
+    );
+    return { recording, settings };
+  }
+
+  it("discovers live Gemini models with the Gemini Protocol and keeps configured metadata", async () => {
+    const recording = createRecordingFetch([
+      {
+        json: {
+          models: [
+            {
+              name: "models/gemini-4-carbon",
+              displayName: "Discovered Carbon",
+              supportedGenerationMethods: ["generateContent"],
+            },
+            {
+              name: "models/gemini-4-hydrogen",
+              supportedGenerationMethods: ["generateContent"],
+            },
+            {
+              name: "models/embedding-001",
+              supportedGenerationMethods: ["embedContent"],
+            },
+          ],
+        },
+      },
+    ]);
+    const settings = settingsOf(
+      buildRouter([
+        gemini({
+          apiKey: "fake-google-key",
+          defaultModel: "gemini-4-carbon",
+          models: [
+            { id: "gemini-4-carbon", name: "Configured Carbon", capabilities: { tools: false } },
+          ],
+          fetch: recording.fetch,
+        }),
+      ]),
+    );
+
+    const result = await settings.listProviderModels("gemini", { refresh: true });
+
+    expect(recording.requests).toHaveLength(1);
+    expect(recording.requests[0]?.method).toBe("GET");
+    expect(new URL(recording.requests[0]!.url).pathname).toBe("/v1beta/models");
+    expect(recording.requests[0]?.headers["x-goog-api-key"]).toBe("fake-google-key");
+    expect(result.provider).toBe("gemini");
+    expect(result.issues).toEqual([]);
+    expect(result.models.map((model) => model.id).sort()).toEqual([
+      "gemini-4-carbon",
+      "gemini-4-hydrogen",
+    ]);
+    expect(result.models.every((model) => model.protocol === "google-gemini")).toBe(true);
+    expect(result.models.every((model) => model.source === "live")).toBe(true);
+    expect(result.models.find((model) => model.id === "gemini-4-carbon")).toMatchObject({
+      name: "Configured Carbon",
+      capabilities: { tools: false },
+    });
+    recording.assertExhausted();
+  });
+
+  it("falls back to current Gemini Known Models on the default endpoint, excluding deprecated entries", async () => {
+    const { recording, settings } = failingGemini();
+
+    const result = await settings.listProviderModels("gemini", { refresh: true });
+
+    expect(result.issues).toEqual(["unavailable"]);
+    expect(result.checkedAt).toBeNull();
+    expect(result.models.map((model) => model.id).sort()).toEqual(CURRENT_GEMINI_IDS);
+    expect(result.models.map((model) => model.id).sort()).toEqual(
+      listKnownModels({ provider: "gemini", lifecycle: "current" })
+        .map((model) => model.id)
+        .sort(),
+    );
+    expect(result.models.map((model) => model.id)).not.toContain("gemini-2.5-pro");
+    expect(result.models.map((model) => model.id)).not.toContain("gemini-2.0-flash");
+    expect(result.models.every((model) => model.protocol === "google-gemini")).toBe(true);
+    expect(result.models.every((model) => model.source === "catalog")).toBe(true);
+    recording.assertExhausted();
+  });
+
+  it("applies the same static fallback to an explicit default endpoint with a trailing slash", async () => {
+    const { recording, settings } = failingGemini({ baseURL: `${DEFAULT_GEMINI_BASE_URL}/` });
+
+    const result = await settings.listProviderModels("gemini", { refresh: true });
+
+    expect(result.models.map((model) => model.id).sort()).toEqual(CURRENT_GEMINI_IDS);
+    expect(result.models.every((model) => model.protocol === "google-gemini")).toBe(true);
+    recording.assertExhausted();
+  });
+
+  it("never injects Google Known Models for a custom proxy endpoint", async () => {
+    const { recording, settings } = failingGemini({ baseURL: "https://proxy.example/v1beta" });
+
+    const result = await settings.listProviderModels("gemini", { refresh: true });
+
+    expect(result.issues).toEqual(["unavailable"]);
+    expect(result.models.map((model) => model.id)).toEqual(["gemini-4-hydrogen"]);
+    expect(result.models.every((model) => model.source === "catalog")).toBe(true);
+    recording.assertExhausted();
+  });
+
+  it("honors the Allowlist across the static Known Model fallback", async () => {
+    const { recording, settings } = failingGemini({ allow: ["gemini-4-*"] });
+
+    const result = await settings.listProviderModels("gemini", { refresh: true });
+
+    expect(result.models.map((model) => model.id).sort()).toEqual([
+      "gemini-4-carbon",
+      "gemini-4-hydrogen",
+    ]);
+    expect(result.models.every((model) => model.allowed)).toBe(true);
+    recording.assertExhausted();
+  });
+
+  it("labels static fallback entries with a custom Provider ID", async () => {
+    const { recording, settings } = failingGemini({ id: "research" });
+
+    const result = await settings.listProviderModels("research", { refresh: true });
+
+    expect(result.provider).toBe("research");
+    expect(result.models.map((model) => model.id).sort()).toEqual(CURRENT_GEMINI_IDS);
+    expect(result.models.every((model) => model.provider === "research")).toBe(true);
     recording.assertExhausted();
   });
 });

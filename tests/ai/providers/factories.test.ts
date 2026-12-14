@@ -14,6 +14,7 @@ import {
 } from "../../../src/ai/providers/index.js";
 import type { StreamEvent, Transport } from "../../../src/ai/types.js";
 import type { CompletionRequest, ProviderConfig, Route } from "../../../src/ai/types.js";
+import { GoogleGeminiTransport } from "../../../src/ai/transports/google-gemini.js";
 import { createRecordingFetch } from "../helpers/fetch.js";
 import type { RecordedRequest, SyntheticResponse } from "../helpers/fetch.js";
 
@@ -211,26 +212,18 @@ describe("provider factories", () => {
     expect(created.kind).toBe("gemini");
   });
 
-  it("fails closed with a configuration error for Gemini transport and discovery until wired", async () => {
+  it("wires the Gemini runtime transport and its single discovery adapter", async () => {
     const runtime = createRuntimeProvider(
       gemini({ defaultModel: "gemini-4-hydrogen", apiKey: "fake-google-key" }),
     );
     const route: Route = { provider: "gemini", model: "gemini-4-hydrogen" };
 
-    await expect(runtime.transportFor(route)).rejects.toSatisfy(
-      (err: unknown) => err instanceof PelenError && err.code === "configuration" && err.route?.provider === "gemini" && err.route?.model === "gemini-4-hydrogen",
-    );
+    await expect(runtime.transportFor(route)).resolves.toBeInstanceOf(GoogleGeminiTransport);
 
     const adapters = runtime.discoveryAdapters("fake-google-key");
     expect(adapters).toHaveLength(1);
-    expect(() => adapters[0]!()).toThrow(PelenError);
-    try {
-      adapters[0]!();
-      expect.unreachable("expected Gemini discovery adapter to fail closed");
-    } catch (err) {
-      expect(err).toBeInstanceOf(PelenError);
-      expect((err as PelenError).code).toBe("configuration");
-    }
+    expect(adapters[0]!()).toBeInstanceOf(GoogleGeminiTransport);
+    expect(runtime.discoveryAdapters(undefined)).toEqual([]);
   });
 
   it("respects explicit provider ids", () => {

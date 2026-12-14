@@ -45,6 +45,8 @@ export async function buildCatalog(providers: readonly RuntimeProvider[], option
           } catch {
             // Preserve merged/discovered protocol when strictProtocols rejects an unmapped model.
           }
+        } else if (provider.config.kind === "gemini") {
+          protocol = "google-gemini";
         }
         return {
           ...model,

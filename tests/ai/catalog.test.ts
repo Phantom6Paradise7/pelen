@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { createRouter, custom, PelenError, openai, opencodeGo } from "../../src/ai/index.js";
+import { createRouter, custom, gemini, PelenError, openai, opencodeGo } from "../../src/ai/index.js";
 import type { ModelDefinition, Transport } from "../../src/ai/types.js";
 import { fakeTransport } from "./helpers/fake-transport.js";
 import { createRecordingFetch } from "./helpers/fetch.js";
@@ -367,6 +367,83 @@ describe("router.listModels", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("assigns the Gemini Protocol to default, declared, disallowed and live discovered models", async () => {
+    const recording = createRecordingFetch([
+      {
+        json: {
+          models: [
+            {
+              name: "models/gemini-4-carbon",
+              displayName: "Discovered Carbon",
+              supportedGenerationMethods: ["generateContent"],
+            },
+            {
+              name: "models/gemini-4-aurora",
+              displayName: "Discovered Aurora",
+              supportedGenerationMethods: ["generateContent"],
+            },
+          ],
+        },
+      },
+    ]);
+    const router = createRouter({
+      providers: [
+        gemini({
+          apiKey: "fake-google-key",
+          defaultModel: "gemini-4-hydrogen",
+          allow: ["gemini-4-*"],
+          models: [
+            { id: "gemini-4-carbon", name: "Configured Carbon", capabilities: { tools: false } },
+            { id: "gemini-4-orbit" },
+            { id: "gemini-2.5-pro" },
+          ],
+          fetch: recording.fetch,
+        }),
+      ],
+    });
+
+    const offline = await router.listModels();
+
+    expect(offline.models.find((model) => model.id === "gemini-4-hydrogen")).toMatchObject({
+      protocol: "google-gemini",
+      allowed: true,
+    });
+    expect(offline.models.find((model) => model.id === "gemini-4-orbit")).toMatchObject({
+      protocol: "google-gemini",
+      allowed: true,
+    });
+    expect(offline.models.find((model) => model.id === "gemini-2.5-pro")).toMatchObject({
+      protocol: "google-gemini",
+      allowed: false,
+    });
+    expect(offline.models.find((model) => model.id === "gemini-4-carbon")).toMatchObject({
+      protocol: "google-gemini",
+      name: "Configured Carbon",
+      capabilities: { tools: false },
+      allowed: true,
+    });
+
+    const refreshed = await router.listModels({ refresh: true });
+
+    expect(refreshed.models.find((model) => model.id === "gemini-4-carbon")).toMatchObject({
+      protocol: "google-gemini",
+      name: "Configured Carbon",
+      capabilities: { tools: false },
+      allowed: true,
+    });
+    expect(refreshed.models.find((model) => model.id === "gemini-4-aurora")).toMatchObject({
+      protocol: "google-gemini",
+      allowed: true,
+    });
+    expect(refreshed.models.find((model) => model.id === "gemini-2.5-pro")).toMatchObject({
+      protocol: "google-gemini",
+      allowed: false,
+    });
+    expect(recording.requests).toHaveLength(1);
+    expect(new URL(recording.requests[0]!.url).pathname).toBe("/v1beta/models");
+    recording.assertExhausted();
   });
 
   it("resolves opencode-go model protocols on refresh using defaults and protocol overrides", async () => {
