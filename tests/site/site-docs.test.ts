@@ -37,7 +37,7 @@ const slugs = [
   "theme-switcher", "app-shell", "sidebar-nav", "mobile-topbar", "page-header", "markdown",
   "tool-call-pill", "attachment-strip", "chat-composer", "chat-message", "chat-thread",
   "chat-session-list", "chat-panel", "chat-launcher", "chat-sidebar", "ai-settings-panel",
-  "fallback-ladder-editor", "model-picker", "provider-status-list",
+  "fallback-ladder-editor", "model-picker", "provider-status-list", "cost-badge", "usage-cost-panel",
   "code-block", "data-table", "sequence-card", "audio-player", "image-viewer", "media-card",
   "asset-grid", "chat-activity-indicator", "system-status-strip", "hardware-card", "cpu-card",
   "gpu-card", "ram-card", "disk-card",

@@ -195,7 +195,7 @@ Cooldown & usage persistence:
 ## Composition rules
 
 - Resolve keys via `apiKey`, then Env Source (`pelen({ env, providers })`, default `Deno.env` -> `process.env` -> `Bun.env`; read with `readEnv(name, env)`), then lazy `credentialSource` (`openCodeAuthFile()` from `@pelen/kit/ai/fs`).
-- Workers (https://pelen.dev/runtimes): keep `memoryCooldownStore()` at module scope and cache one router per `env` in a `WeakMap<object, Router>`; never import `@pelen/kit/ai/fs` in edge bundles.
+- For the Cloudflare Workers example and local test coverage, see https://pelen.dev/runtimes. Pass bindings explicitly: create `const cooldowns = memoryCooldownStore()` at module scope and build the router once per `env` (cache it in a module-scope `WeakMap<object, Router>` keyed by `env`) with `pelen({ env, cooldowns, providers })`, never per request inside `fetch` (each request would start with empty cooldowns); never import `@pelen/kit/ai/fs` in edge bundles.
 - Share one built `Router` across requests so cooldowns, usage budgets, and OpenCode Go sessions stay consistent; use `allow` when exposing models in AI settings.
 - Use `defineTool` (or `zodChatTool`) and `defineAgent` with `createChatEngine`/`createChatHandler`; test ladders with `@pelen/kit/testing` (`pelen-testing` skill); prefer current model IDs.
 
