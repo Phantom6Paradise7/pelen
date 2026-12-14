@@ -32,26 +32,24 @@ Import the Tailwind v4 bridges in your app CSS:
 
 ### Core UI Primitives & 68 Icons
 
-- Actions & status: `Button`, `IconButton` (requires `label`, rendered as `aria-label`), `Badge`, `Alert`, `EmptyState`, `Skeleton`, `Spinner`, `Separator`, `Kbd`, `ProgressBar` (single-value via `@kobalte/core/progress` or stacked multi-segment breakdown), `Toast` (`Toaster` + `toast`).
+- Actions & status: `Button`, `IconButton` (requires `label`), `Badge`, `Alert`, `EmptyState`, `Skeleton`, `Spinner`, `Separator`, `Kbd`, `ProgressBar` (single-value or stacked segments), `Toast` (`Toaster` + `toast`).
 - Forms: `Input`, `Textarea`, `Label`, `Field`, `Select`, `Switch`, `Checkbox`.
-- Surfaces & overlays: `Card` (`CardHeader`, `CardTitle`, `CardDescription`, `CardContent`, `CardFooter`), `Tabs` (`TabsList`, `TabsTrigger`, `TabsContent`), `Table` (`TableHeader`, `TableBody`, `TableRow`, `TableHead`, `TableCell`, `TableCaption`), `Dialog`, `Sheet`, `Popover`, `DropdownMenu` (including checkbox/radio/group items), `Tooltip`.
-- Icons (`68` built-in geometric SolidJS icons): import named icons (`IconCpu`, `IconSparkles`, `IconMic`, etc.), inspect `ICON_CATALOG` (name, category, tags, component), or author custom icons with `createIcon`.
+- Surfaces & overlays: `Card` (`CardHeader`, `CardTitle`, `CardDescription`, `CardContent`, `CardFooter`), `Tabs` (`TabsList`, `TabsTrigger`, `TabsContent`), `Table` (`TableHeader`, `TableBody`, `TableRow`, `TableHead`, `TableCell`, `TableCaption`), `Dialog`, `Sheet`, `Popover`, `DropdownMenu`, `Tooltip`.
+- Icons (`68` built-in geometric SolidJS icons): import named icons (`IconCpu`, `IconSparkles`, `IconMic`, etc.), inspect `ICON_CATALOG`, or author custom icons with `createIcon`.
 
-### Shell, Rich Chat, Media, Data, Sequence, Telemetry & Evaluation Lab
+### Shell, Rich Chat, Media, Data, Sequence, Telemetry, Usage & Eval Lab
 
 - Shell & theme: `AppShell`, `SidebarNav`, `MobileTopbar`, `PageHeader`, `ThemeSwitcher`, `createTheme`, `cn`.
-- Chat & voice: `createPelenChat`, `ChatLauncher`, `ChatSidebar`, `ChatPanel`, `ChatComposer`, `ChatActivityIndicator`, `createVoiceRecorder`, `ChatThread`, `ChatMessage`, `ChatSessionList`, `AttachmentStrip`, `ToolCallPill`, `Markdown` (`safeHref`).
-- Code & media: `CodeBlock` (uses `tokenizeCode` + `--syn-*` tokens + copy button), `AudioPlayer` (playback controls + waveform + seek), `VideoPlayer` (HTML5 video player with `safeArtifactUrl` sanitization, playback rate, scrub bar, and ±1 frame stepping), `ImageViewer` (zoom/pan lightbox), `MediaCard`, `AssetGrid`.
-- Data, metrics & comparison: `DataTable` (sortable, searchable, density toggle, sticky header, mobile card stack), `SequenceCard` (vertical/horizontal step timeline from `SequenceSnapshot`), `MetricCard` (KPI headline with semantic delta badge, subtitle, and inline `Sparkline`), `BarChart` (horizontal/vertical SVG chart with grouped series and dashed threshold line), `DiffView` (unified/split line diff for text or pretty-printed JSON), `CompareBar` (centered diverging delta bar).
-- Hardware telemetry (`@pelen/kit/system` + `@pelen/kit/ui`): `createSystemTelemetry` (wraps `sseSystemTelemetryClient` or `trpcSystemTelemetryClient`), `SystemStatusStrip` (`"compact"` | `"bar"`), `HardwareCard`, `Sparkline`, `CpuCard`, `GpuCard`, `RamCard`, `DiskCard`.
-- AI Settings: `AiSettingsPanel` (accepts `endpoint`, `client`, or controlled `snapshot` + `ladderClient`/`onLadderSaved`; auto-renders `<FallbackLadderEditor>` when `ladderSettings` is present), `FallbackLadderEditor` (reorder providers, pick an Eligible Model per provider, save/reset Ladder Override), `ModelPicker`, `ProviderStatusList`, `createAiSettings` (with `ladder` and `applySnapshot`).
-- Evaluation Lab (`@pelen/kit/eval` + `@pelen/kit/ui`): `createEvalLab` (reactive controller wrapping `EvalClient` from `createEvalClient` or `trpcEvalClient`) and `EvalLab` (5-tab workspace: Overview, Datasets, Scorers, Runs, Compare, plus optional embedded Eval Copilot sidebar via `copilotTransport`).
+- Chat & voice: `createPelenChat`, `ChatLauncher`, `ChatSidebar`, `ChatPanel`, `ChatComposer`, `ChatActivityIndicator`, `createVoiceRecorder`, `ChatThread`, `ChatMessage`, `ChatSessionList`, `AttachmentStrip`, `ToolCallPill`, `Markdown` (`safeHref`). Pass `showUsage` on `ChatSidebar`, `ChatPanel`, `ChatThread`, or `ChatMessage` (default `false`) for opt-in `CostBadge` pills and a session usage summary above the composer.
+- Code & media: `CodeBlock` (`tokenizeCode` + `--syn-*`), `AudioPlayer`, `VideoPlayer` (`safeArtifactUrl`, ±1 frame stepping), `ImageViewer`, `MediaCard`, `AssetGrid`.
+- Data & comparison: `DataTable`, `SequenceCard`, `MetricCard`, `BarChart`, `DiffView`, `CompareBar`.
+- Telemetry (`@pelen/kit/system` + `@pelen/kit/ui`): `createSystemTelemetry`, `SystemStatusStrip`, `HardwareCard`, `Sparkline`, `CpuCard`, `GpuCard`, `RamCard`, `DiskCard`.
+- AI Settings & Usage Cost: `AiSettingsPanel` (`endpoint`, `client`, or controlled `snapshot` + `ladderClient`/`onLadderSaved`), `FallbackLadderEditor`, `ModelPicker`, `ProviderStatusList`, `createAiSettings`, `UsageCostPanel` (`24h`/`7d`/`30d`/`all` ranges, KPIs, Budget Policy bars, provider/model/scope breakdowns), `CostBadge` (estimated USD + compact tokens, `costIncomplete` disclosure), `createUsageCost`, `formatCostUsd`, `formatTokenCount`. Target precedence for `UsageCostPanel`/`createUsageCost` is `controller` > `client` > `endpoint` > `apiBase` > `PelenApiProvider` > `"/api/ai/usage"`.
+- Eval Lab (`@pelen/kit/eval` + `@pelen/kit/ui`): `createEvalLab`, `EvalLab` (Overview, Datasets, Scorers, Runs, Compare, optional Eval Copilot via `copilotTransport`). Overview, Run Workspace, Case Inspector, and Compare show target, scorer/judge, and combined spend (`costUsd`, `scorerUsage`, `combinedUsage`) with partial-pricing indicators for `costIncomplete`.
 
 ### Pelen API Context
 
-Wrap the workspace in `<PelenApiProvider apiBase="/api">` and create controllers in a child component. They capture the API Base once. `usePelenApi()` reads the nearest provider or returns `undefined`. `pelenEndpoints(usePelenApi()?.apiBase)` gives the chat, sessions, AI settings, system snapshot and stream URLs and the eval root.
-
-Explicit transport, client, endpoint and `apiBase` options win over the provider. Without a target, `createPelenChat()` and `createAiSettings()` default to `/api`, while `createSystemTelemetry` and `AiSettingsPanel` stay idle. Under `PelenApiProvider`, controlled `AiSettingsPanel` mode needs a defined `snapshot`. Wait for data before rendering to avoid an automatic fetch.
+Wrap your app in `<PelenApiProvider apiBase="/api">` and create controllers in descendants (captured once; read via `usePelenApi()` / `pelenEndpoints(usePelenApi()?.apiBase)`). Explicit transport/client/endpoint/`apiBase` options win. Without a target, `createPelenChat()`, `createAiSettings()`, and `createUsageCost()` default to `/api`; `createSystemTelemetry` and `AiSettingsPanel` stay idle (controlled `AiSettingsPanel` under a provider requires a defined `snapshot`).
 
 ### Full Composition Example
 

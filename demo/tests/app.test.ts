@@ -18,7 +18,7 @@ describe("demo app", () => {
     expect(await response.json()).toEqual({
       status: "ok",
       version: PELEN_VERSION,
-      features: ["chat", "sessions", "settings", "system", "eval"],
+      features: ["chat", "sessions", "settings", "usage", "system", "eval"],
       mode: "mock",
       providers: [],
     });

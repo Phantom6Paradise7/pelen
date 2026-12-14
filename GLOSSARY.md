@@ -578,6 +578,12 @@ The SolidJS component (`<UsageCostPanel>`, backed by `createUsageCost` in `@pele
 _Avoid_: Billing dashboard, invoice panel.
 _Considered_: Usage dashboard, spend panel.
 
+### Cost Badge
+
+The compact inline SolidJS pill (`<CostBadge>` in `@pelen/kit/ui`) displaying estimated USD spend and/or compact token counts with tabular numerals, preserving valid zero values and marking incomplete pricing estimates (`costIncomplete`).
+
+_Considered_: Price tag, spend pill, token badge.
+
 ### Budget Policy
 
 A spend-cap configuration (`BudgetPolicy`: `providerCapsUsd`, `totalCapUsd`, and `mode` of `"warn"` or `"enforce"`) evaluated against a Usage Ledger via `evaluateProviderBudget` before routing requests.

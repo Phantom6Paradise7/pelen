@@ -205,6 +205,45 @@ export const handleAiSettingsLadder = createAiSettingsLadderHandlers({ service: 
 export const ladderPaths = aiSettingsLadderEndpoints("/api/ai/settings");
 ```
 
+## Usage reporting & turn cost accounting
+
+Chat Protocol v1 carries optional accounting fields without breaking existing clients:
+
+- **Additive `ChatUsage` & `ChatState.sessionUsage`:** The `done` event's `usage` (`ChatUsage`, validated by `isChatUsage`) carries additive `cachedInputTokens`, `estimatedCostUsd`, and `costIncomplete` fields alongside `inputTokens`, `outputTokens`, and `totalTokens`. `reduceChat` records per-message `usage` and `route` and rolls them into `ChatState.sessionUsage` (also preserved across reloads on `StoredChatMessage.usage` / `ChatSessionSummary.usage`).
+- **Tool-loop attribution:** `createChatEngine` and `runToolLoop` attach normalized `UsageAttribution` (`scope: "chat"`, `sessionId`) to every model call in the turn so the backing Router's `UsageLedger` tracks multi-step tool loops accurately.
+- **Usage Service & Handler (`@pelen/kit/chat/server`):** `createUsageService({ router, resolveQuery?, includeBudget? })` projects `router.usage` reports into validated, client-safe `UsageSnapshot` payloads and raises sanitized `UsageServiceError` errors with fixed client-safe messages. Supply `resolveQuery(ctx, query)` to enforce tenant or principal `tags` / `sessionId` scoping; when `resolveQuery` is provided, `includeBudget` defaults to `false` so unfiltered deployment-wide `BudgetPolicy` caps are not disclosed across tenants unless you explicitly set `includeBudget: true`. Expose it over HTTP with `createUsageHandler({ service, authorize?, onError? })` (serves `GET` with `cache-control: no-store` and `405` + `Allow: GET` on other methods) or mount `usageFeature` on `createPelenServer`.
+- **Isomorphic Usage Client (`@pelen/kit/chat`):** `usageEndpoints(apiBase)` resolves `{ usage: "{apiBase}/ai/usage" }`, `createUsageClient({ endpoint?, apiBase?, headers?, credentials?, fetch? })` fetches validated snapshots (checking `isUsageSnapshot`, enforcing bounded filter lengths, and forwarding `AbortSignal`).
+
+```ts
+import type { Router } from "@pelen/kit/ai";
+import { createUsageClient, isUsageSnapshot, usageEndpoints } from "@pelen/kit/chat";
+import { createUsageHandler, createUsageService } from "@pelen/kit/chat/server";
+
+type User = { tenantId: string };
+declare const router: Router;
+declare function verifySession(req: Request): Promise<User | null>;
+
+const usageService = createUsageService<User>({
+  router,
+  resolveQuery: (ctx, query) => ({
+    ...query,
+    tags: { tenant: ctx.tenantId },
+  }),
+  // includeBudget defaults to false whenever resolveQuery is configured.
+});
+
+export const handleUsage = createUsageHandler({
+  service: usageService,
+  authorize: verifySession,
+});
+
+// Client side:
+export const usageClient = createUsageClient({
+  endpoint: usageEndpoints("/api").usage,
+});
+export { isUsageSnapshot };
+```
+
 ## Custom streams: `createSSEResponse`
 
 Build your own SSE endpoint with heartbeats and disconnect handling:
@@ -258,12 +297,14 @@ for await (const event of streamChat({ message: { content: "Hi" } }, { transport
 
 ## SolidJS
 
+Pass `showUsage` on `<ChatPanel>` or `<ChatSidebar>` (default `false`) to display opt-in per-message `<CostBadge>` pills and a compact Chat Session usage summary above the composer:
+
 ```tsx
 import { sseTransport } from "@pelen/kit/chat";
 import { ChatPanel, createPelenChat } from "@pelen/kit/ui";
 
 export function Assistant() {
   const chat = createPelenChat({ transport: sseTransport({ url: "/api/chat" }) });
-  return <ChatPanel chat={chat} title="Assistant" suggestions={["What can you do?"]} />;
+  return <ChatPanel chat={chat} title="Assistant" showUsage suggestions={["What can you do?"]} />;
 }
 ```

@@ -75,6 +75,8 @@ describe("public package API", () => {
         "memoryUsageLedger",
         "DEFAULT_MODEL_PRICING",
         "estimateUsageCostUsd",
+        "resolveUsageCostUsd",
+        "UnsupportedUsageQueryError",
         "evaluateProviderBudget",
         "parseRateLimitHeaders",
         "defineTool",
@@ -95,6 +97,7 @@ describe("public package API", () => {
         "runToolGuardrails",
       ]),
     );
+    expect(Object.keys(ai)).not.toContain("normalizeUsageAttribution");
     expect(Object.keys(themes)).toEqual(
       expect.arrayContaining([
         "THEMES",
@@ -134,6 +137,10 @@ describe("public package API", () => {
         "MAX_HIGHLIGHT_CHARS",
         "safeMediaUrl",
         "chatEndpoints",
+        "usageEndpoints",
+        "isUsageSnapshot",
+        "createUsageClient",
+        "isChatUsage",
         "isCustomPart",
         "parseCustomPart",
         "MAX_CUSTOM_PART_ID_LEN",
@@ -156,6 +163,9 @@ describe("public package API", () => {
         "AiSettingsError",
         "createAiSettingsHandler",
         "memorySessionStore",
+        "createUsageService",
+        "createUsageHandler",
+        "UsageServiceError",
         "toChatError",
         "SAFE_CHAT_ERROR_MESSAGES",
         "runToolLoop",
@@ -165,6 +175,8 @@ describe("public package API", () => {
       ]),
     );
     expect(Object.keys(chatServer)).not.toContain("runToolLoopInternal");
+    expect(Object.keys(chatServer)).not.toContain("mapUsageServiceError");
+    expect(Object.keys(chatServer)).not.toContain("parseUsageQueryFromUrl");
     expect(Object.keys(system)).toEqual(
       expect.arrayContaining([
         "formatGib",
@@ -201,6 +213,8 @@ describe("public package API", () => {
         "computeRunMetrics",
         "computeConcordance",
         "compareRuns",
+        "mergeEvalUsage",
+        "computeCaseUsage",
         "parseEvalDatasetJsonl",
         "serializeEvalDatasetJsonl",
         "createEvalClient",
@@ -241,20 +255,30 @@ describe("public package API", () => {
         "trpcAiSettingsClient",
         "trpcSystemTelemetryClient",
         "trpcEvalClient",
+        "trpcUsageClient",
         "zodStructuredSchema",
         "ChatRequestSchema",
         "ChatEventSchema",
+        "ChatUsageSchema",
         "CustomPartSchema",
         "MediaPartSchema",
         "UiMessagePartSchema",
+        "UiMessageSchema",
         "AiSettingsSnapshotSchema",
         "SystemSnapshotSchema",
         "EvalDatasetSchema",
         "EvalRunSchema",
         "EvalEventSchema",
         "ThemeIdSchema",
+        "UsageSnapshotQuerySchema",
+        "UsageSnapshotTotalsSchema",
+        "UsageSnapshotRowSchema",
+        "UsageSnapshotCapSchema",
+        "UsageSnapshotBudgetSchema",
+        "UsageSnapshotSchema",
       ]),
     );
+    expect(Object.keys(rpc)).not.toContain("createUsageTrpcRouter");
     expect(Object.keys(rpcServer)).toEqual(
       expect.arrayContaining([
         "createPelenTrpc",
@@ -263,6 +287,7 @@ describe("public package API", () => {
         "createAiSettingsTrpcRouter",
         "createSystemTrpcRouter",
         "createEvalTrpcRouter",
+        "createUsageTrpcRouter",
         "createPelenFetchHandler",
         "createHonoTrpcRoute",
         "zodChatTool",
@@ -303,6 +328,7 @@ describe("public package API", () => {
       "createPelenServer",
       "evalFeature",
       "systemFeature",
+      "usageFeature",
     ]);
   }, 30_000); // cold parallel import of every dist Entry Point
 

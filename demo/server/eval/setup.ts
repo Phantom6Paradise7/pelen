@@ -724,12 +724,25 @@ export function createDemoEvalSetup(options: CreateDemoEvalSetupOptions): DemoEv
 
   const offlineJudgeRouter = createOfflineJudgeRouter();
   let isSeeding = false;
+  const liveUsage = liveRouter?.usage;
   const judgeRouter: EvalJudgeRouter = {
     completeObject<T>(request: StructuredRequest<T>): Promise<StructuredCompletion<T>> {
       const delegate: EvalJudgeRouter =
         isSeeding || liveRouter === undefined ? offlineJudgeRouter : liveRouter;
       return delegate.completeObject(request);
     },
+    ...(liveUsage !== undefined
+      ? {
+          usage: {
+            estimate(model, usage) {
+              if (isSeeding) {
+                return undefined;
+              }
+              return liveUsage.estimate(model, usage);
+            },
+          },
+        }
+      : {}),
   };
   const scorerRegistry = createDefaultScorerRegistry({ router: judgeRouter });
 

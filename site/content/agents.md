@@ -130,7 +130,7 @@ export const handleChat = createChatHandler({
 
 ## Usage ledger, budgets & rate-limit headers
 
-Track estimated token costs behind the database-agnostic `UsageLedger` seam, enforce per-provider or total spend caps with `BudgetPolicy`, and normalize upstream provider rate-limit headers with `parseRateLimitHeaders`:
+Track estimated token costs behind the database-agnostic `UsageLedger` seam, enforce per-provider or total spend caps with `BudgetPolicy`, and normalize upstream provider rate-limit headers with `parseRateLimitHeaders`. Pricing entries use US dollars per million tokens (`ModelPricing`: `inputPerMillionUsd`, `outputPerMillionUsd`, and optional `cachedInputPerMillionUsd`); applications should supply their own contracted rates rather than relying on built-in legacy defaults.
 
 ```ts
 import {
@@ -140,10 +140,13 @@ import {
   parseRateLimitHeaders,
   pelen,
   type BudgetPolicy,
+  type ModelPricing,
 } from "@pelen/kit/ai";
 
-// Host-provided: the upstream provider's HTTP response.
+// Host-provided: the upstream provider's HTTP response and your contracted per-million-token USD rates.
 declare const response: Response;
+declare const claudeSonnetPricing: ModelPricing;
+declare const gptLunaPricing: ModelPricing;
 
 const usageLedger = memoryUsageLedger();
 const budget: BudgetPolicy = {
@@ -157,17 +160,18 @@ const router = pelen()
   .use(openai({ defaultModel: "gpt-6-luna" }))
   .fallback("anthropic", "openai")
   .usage(usageLedger)
-  // Default pricing only covers older models. Supply your contracted rates (USD per million
-  // tokens) so the ledger estimates real spend and the enforce caps can block.
+  // Default pricing only covers older models. Supply your contracted USD-per-million rates
+  // so the ledger estimates real spend and enforce caps can block accurately.
   .pricing({
-    "claude-sonnet-5-5": { inputPerMillionUsd: 3, outputPerMillionUsd: 15, cachedInputPerMillionUsd: 0.3 },
-    "gpt-6-luna": { inputPerMillionUsd: 0.4, outputPerMillionUsd: 1.6 },
+    "claude-sonnet-5-5": claudeSonnetPricing,
+    "gpt-6-luna": gptLunaPricing,
   })
   .budget(budget)
   .build();
 
 const summary = await usageLedger.summary({ provider: "anthropic" });
-console.log(summary.requests, summary.estimatedCostUsd);
+const report = await router.usage?.query({ provider: "anthropic" });
+console.log(summary.requests, report?.totals.estimatedCostUsd);
 
 // Normalize OpenAI, Anthropic, or credit/balance HTTP response headers:
 const limits = parseRateLimitHeaders(response.headers);

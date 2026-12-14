@@ -184,6 +184,72 @@ const status = await router.status(); // readiness and active cooldowns
 
 `createAiSettingsHandler` from `@pelen/kit/chat/server` turns these into the AI Settings Snapshot consumed by `<AiSettingsPanel>`.
 
+## Usage attribution, queryable ledgers & `Router.usage`
+
+Attach `UsageAttribution` (`scope`, optional `sessionId`, and bounded string `tags`) to any `complete`, `stream`, or `completeObject` request to attribute recorded completions by feature (such as `"chat"`, `"eval"`, or a custom `UsageScope`) or tenant:
+
+- **Normalization & security:** The router trims, bounds, clones, and freezes `attribution` for Usage Ledger accounting and strips it before invoking any provider `Transport`. Attribution never reaches upstream provider payloads and stays completely separate from OpenCode Go's `RequestOptions.session`. Never place secrets, raw tokens, or unbounded PII inside `tags` or `sessionId`.
+- **Queryable ledgers (`QueryableUsageLedger`):** `memoryUsageLedger()` implements optional `query(filter?: UsageQuery)` returning `UsageReport` (`totals`, `byProvider`, `byModel`, `byScope`, and `truncated`). Time windows (`UsageWindow`) are half-open intervals `[since, until)` in epoch milliseconds. When in-memory retention evicts older entries, `truncated: true` is reported.
+- **Pricing & reporting coverage:** Every `UsageRecord` records `pricingKnown` and `tokensReported`, rolling up into `unpricedRequests` and `unreportedRequests` on `UsageTotals`. Use `resolveUsageCostUsd(model, inputTokens, outputTokens, pricing, cachedInputTokens?)` to distinguish a known `$0` rate (`pricingKnown: true`) from an unlisted model (`pricingKnown: false`).
+- **Legacy two-method ledgers:** Custom `UsageLedger` implementations with only `record()` and `summary()` continue to serve global, `provider`, and `since` totals through `router.usage.query()`. Filters they cannot evaluate (`until`, `model`, `scope`, `sessionId`, or non-empty `tags`) fail explicitly with `UnsupportedUsageQueryError` rather than silently returning unfiltered totals.
+- **Router usage facade (`Router.usage`):** Every built router backed by a ledger or budget exposes `router.usage.query(filter)` (returning a `RouterUsageReport` stamped with `generatedAt` and optional unfiltered `budget` state) and `router.usage.estimate(model, usage)` for pricing completions against the router's effective pricing table.
+
+```ts
+import {
+  DEFAULT_MODEL_PRICING,
+  UnsupportedUsageQueryError,
+  memoryUsageLedger,
+  openai,
+  pelen,
+  resolveUsageCostUsd,
+  type ModelPricing,
+  type QueryableUsageLedger,
+  type UsageAttribution,
+  type UsageQuery,
+} from "@pelen/kit/ai";
+
+declare const gptLunaPricing: ModelPricing;
+
+const ledger: QueryableUsageLedger = memoryUsageLedger({ maxEntries: 5_000 });
+const router = pelen()
+  .use(openai({ defaultModel: "gpt-6-luna" }))
+  .usage(ledger)
+  .pricing({ "gpt-6-luna": gptLunaPricing })
+  .build();
+
+const attribution: UsageAttribution = {
+  scope: "chat",
+  sessionId: "session-42",
+  tags: { tenant: "acme" },
+};
+
+await router.complete({
+  messages: [{ role: "user", content: "Summarize this diff." }],
+  attribution,
+});
+
+const query: UsageQuery = {
+  scope: "chat",
+  since: Date.now() - 86_400_000,
+  until: Date.now() + 1,
+};
+
+try {
+  const report = await router.usage?.query(query);
+  console.log(report?.totals.totalTokens, report?.byModel, report?.truncated);
+} catch (err) {
+  if (err instanceof UnsupportedUsageQueryError) {
+    console.warn("Backing ledger does not support scoped query filters.");
+  }
+}
+
+const resolved = resolveUsageCostUsd("gpt-6-luna", 2_000, 500, {
+  ...DEFAULT_MODEL_PRICING,
+  "gpt-6-luna": gptLunaPricing,
+});
+console.log(resolved.costUsd, resolved.pricingKnown);
+```
+
 ## Declarative config
 
 `pelen(config)` and `createRouter(config)` accept the same options as the builder in one object, which is handy when the ladder comes from configuration.
@@ -193,3 +259,4 @@ const status = await router.status(); // readiness and active cooldowns
 - `PelenError`: typed errors with `.code` (`auth`, `rate_limited`, `timeout`, `provider_unavailable`, …), `.route`, `.status`, `.retryAfterMs`, and `.toJSON()`.
 - `ModelNotAllowedError`: the requested model is not in the provider's allowlist.
 - `RoutesExhaustedError`: no eligible route succeeded.
+- `UnsupportedUsageQueryError`: a legacy two-method `UsageLedger` received filter fields it cannot evaluate.

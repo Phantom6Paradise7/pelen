@@ -14,13 +14,13 @@ Use this skill when adding `@pelen/kit` to a project, choosing which of the 18 E
 - API reference (generated from the published types, every export with examples): `https://pelen.dev/docs/api/index.md` (one page per Entry Point at `https://pelen.dev/docs/api/<entry>.md`, e.g. `chat-server`). Editor hovers carry the same TSDoc.
 - Host API references for Node, Bun and Deno are `https://pelen.dev/docs/api/ai-fs.md`, `https://pelen.dev/docs/api/eval-fs.md` and `https://pelen.dev/docs/api/system-native.md`.
 
-Load the specialized skills when diving deep into one area:
-- `pelen-themes` — 18 built-in themes (3 core + 10 Omarchy + 5 editorial), Semantic Tokens, `--syn-*` syntax tokens, elevation/motion tokens, FOUC-free script, and theme runtime
-- `pelen-ai` — quota-aware LLM router, providers, cooldowns, `UsageLedger`, `BudgetPolicy`, `defineTool`, `defineAgent`, Markdown prompts, guardrails, and structured outputs
-- `pelen-chat` — Chat Protocol SSE events (`media`, `MediaPart`), `tokenizeCode`, `safeMediaUrl`, client transports, reducer, `createChatEngine`, Fetch/Hono handlers, and `@pelen/kit/rpc`
-- `pelen-ui` — SolidJS primitives, 68 built-in icons (`ICON_CATALOG`), `<AppShell>`, rich chat/media/voice, `<CodeBlock>`, `<DataTable>`, `<SequenceCard>`, `<MetricCard>`, `<BarChart>`, `<DiffView>`, `<EvalLab>`, hardware telemetry cards, and `<AiSettingsPanel>`
-- `pelen-eval` — multimodal evaluation workbench (`@pelen/kit/eval`, `@pelen/kit/eval/server`, `EvalStore`, `EvalTarget`, `EvalIngestionAdapter`, 15 scorers + `judge_panel`, Hard-Fail Invariant, AI Curation Copilot, and `<EvalLab>`)
-- `pelen-testing` — framework-free Testing Kit (`@pelen/kit/testing`: Scripted Providers with `reply.*`/`fail.*`, Test Clock, `createTestRouter`, `expectRoutes`, seam fakes, `runChatTurn`)
+Load specialized skills for details:
+- `pelen-themes` — 18 themes (3 core + 10 Omarchy + 5 editorial), Semantic/`--syn-*`/elevation/motion tokens, FOUC-free script
+- `pelen-ai` — quota-aware router, providers, cooldowns, `UsageLedger`, `BudgetPolicy`, `defineTool`, `defineAgent`, prompts, guardrails
+- `pelen-chat` — Chat Protocol SSE events (`media`, `custom`), `tokenizeCode`, `safeMediaUrl`, transports, reducer, `createChatEngine`, `createUsageService`, `@pelen/kit/rpc`
+- `pelen-ui` — SolidJS primitives, 68 icons (`ICON_CATALOG`), `<AppShell>`, rich chat/media/voice, data/diff/chart components, `<EvalLab>`, telemetry cards, `<AiSettingsPanel>`, `<UsageCostPanel>`
+- `pelen-eval` — multimodal eval workbench (`EvalStore`, `EvalTarget`, `EvalIngestionAdapter`, 15 scorers + `judge_panel`, Hard-Fail Invariant, Eval Copilot, `<EvalLab>`)
+- `pelen-testing` — framework-free Testing Kit (`createTestRouter`, Scripted Providers, Test Clock, `expectRoutes`, seam fakes, `runChatTurn`)
 
 ## Install
 
@@ -55,18 +55,18 @@ Every Entry Point is a strict public subpath export:
 | `@pelen/kit` / `@pelen/kit/ai` | Server (Node, Bun, Deno) | Quota-aware LLM router (`pelen()`, providers, `memoryCooldownStore`, `UsageLedger`, `defineTool`, `defineAgent`, prompts, guardrails, `readEnv`, `credentialSource`) |
 | `@pelen/kit/ai/fs` | Host (Node / Bun / Deno) | `fileCooldownStore`, `loadPromptFile`, `loadPromptDir`, `openCodeAuthFile` |
 | `@pelen/kit/themes` | Browser / SSR / CSS | 18 themes (core, Omarchy, editorial), Semantic/Chart/Syntax/elevation/motion tokens, `initTheme`, `THEME_INLINE_SCRIPT` |
-| `@pelen/kit/server` | Server (Fetch standard) | `createPelenServer`, `chatFeature`, `aiSettingsFeature` (with optional `ladder: true \| { store }` auto-wired to `chatFeature` on the same Router), `systemFeature`, `evalFeature`, `chatRoute` |
-| `@pelen/kit/chat` | Isomorphic (Browser / Server) | Chat Protocol SSE framing (`MediaPart`, `CustomPart`), `tokenizeCode`, `safeMediaUrl`, `reduceChat`, `sseTransport`, `scriptedTransport` |
-| `@pelen/kit/chat/server` | Server (Node, Bun, Deno) | `createChatEngine` and `createChatHandler` with `onTurnStart`, `toolCustomResult`, `createChatSessionsHandler`, `createHonoChatRoute`, `createAiSettingsService`, `createAiSettingsHandler`, `memorySessionStore` |
+| `@pelen/kit/server` | Server (Fetch standard) | `createPelenServer`, `chatFeature`, `aiSettingsFeature` (with optional `ladder: true \| { store }` auto-wired to `chatFeature` on the same Router), `usageFeature` (`GET {basePath}/ai/usage`), `systemFeature`, `evalFeature`, `chatRoute` |
+| `@pelen/kit/chat` | Isomorphic (Browser / Server) | Chat Protocol SSE framing (`MediaPart`, `CustomPart`), `tokenizeCode`, `safeMediaUrl`, `reduceChat`, `sseTransport`, `scriptedTransport`, `usageEndpoints`, `createUsageClient`, `isUsageSnapshot` |
+| `@pelen/kit/chat/server` | Server (Node, Bun, Deno) | `createChatEngine` and `createChatHandler` with `onTurnStart`, `toolCustomResult`, `createChatSessionsHandler`, `createHonoChatRoute`, `createAiSettingsService`, `createAiSettingsHandler`, `createUsageService`, `createUsageHandler`, `memorySessionStore` |
 | `@pelen/kit/system` | Isomorphic (Browser / Server) | Hardware telemetry types (`SystemSnapshot`), formatters (`formatGib`, `formatBytesPerSec`), `createTelemetryHistory`, `sseSystemTelemetryClient` |
 | `@pelen/kit/system/server` | Server (Node, Bun, Deno) | `createSystemSampler` (requires a `probe`), `createSystemHandler`, `createSystemSSEHandler` |
 | `@pelen/kit/system/native` | Host (Node / Bun / Deno) | `createNativeSystemSampler`, `createNativeSystemProbe` |
 | `@pelen/kit/eval` | Isomorphic (Browser / Server) | Eval types, `safeArtifactUrl`, Eval Protocol SSE (`x-pelen-eval: 1`), `reduceEvalRun`, `computeRunMetrics`, `wilsonInterval95`, `computeConcordance`, `compareRuns`, `createEvalClient` |
 | `@pelen/kit/eval/server` | Server (Node, Bun, Deno) | `memoryEvalStore`, `EvalTarget` helpers, `EvalIngestionAdapter`, 15 scorers (`createDefaultScorerRegistry`), `createEvalEngine`, `createEvalHandler`, `createEvalCopilotAgent` |
 | `@pelen/kit/eval/fs` | Host (Node / Bun / Deno) | `fileEvalStore` |
-| `@pelen/kit/rpc` | Isomorphic (optional `zod` + `@trpc/client`) | Zod v4 schemas (`ChatRequestSchema`, `SystemSnapshotSchema`, `EvalRunSchema`), `createPelenClient`, `trpcChatTransport`, `trpcAiSettingsClient`, `trpcSystemTelemetryClient`, `trpcEvalClient`, `zodStructuredSchema` |
-| `@pelen/kit/rpc/server` | Server (Node, Bun, Deno; optional `zod` + `@trpc/server`) | `createPelenTrpc`, `createPelenRouter`, `createChatTrpcRouter`, `createAiSettingsTrpcRouter`, `createSystemTrpcRouter`, `createEvalTrpcRouter`, `createPelenFetchHandler`, `createHonoTrpcRoute`, `zodChatTool` |
-| `@pelen/kit/ui` | SolidJS Browser | 64+ UI components, 68 icons (`ICON_CATALOG`), `<AppShell>`, rich chat with a Chat Renderer Registry, media, `<CodeBlock>`, `<DataTable>`, `<SequenceCard>`, `<MetricCard>`, `<BarChart>`, `<DiffView>`, `<EvalLab>`, hardware telemetry cards, `<AiSettingsPanel>` |
+| `@pelen/kit/rpc` | Isomorphic (optional `zod` + `@trpc/client`) | Zod v4 schemas (`ChatRequestSchema`, `UsageSnapshotSchema`, `SystemSnapshotSchema`, `EvalRunSchema`), `createPelenClient`, `trpcChatTransport`, `trpcAiSettingsClient`, `trpcUsageClient`, `trpcSystemTelemetryClient`, `trpcEvalClient`, `zodStructuredSchema` |
+| `@pelen/kit/rpc/server` | Server (Node, Bun, Deno; optional `zod` + `@trpc/server`) | `createPelenTrpc`, `createPelenRouter`, `createChatTrpcRouter`, `createAiSettingsTrpcRouter`, `createUsageTrpcRouter`, `createSystemTrpcRouter`, `createEvalTrpcRouter`, `createPelenFetchHandler`, `createHonoTrpcRoute`, `zodChatTool` |
+| `@pelen/kit/ui` | SolidJS Browser | 64+ UI components, 68 icons (`ICON_CATALOG`), `<AppShell>`, rich chat with a Chat Renderer Registry, media, `<CodeBlock>`, `<DataTable>`, `<SequenceCard>`, `<MetricCard>`, `<BarChart>`, `<DiffView>`, `<EvalLab>`, hardware telemetry cards, `<AiSettingsPanel>`, `<UsageCostPanel>`, `<CostBadge>` |
 | `@pelen/kit/skills` | Tooling (Node, Bun, Deno) | Packaged Agent Skills (`PELEN_SKILLS`, `listSkills`, `getSkill`) |
 | `@pelen/kit/testing` | Tests (Node, Bun, Deno) | Testing Kit: `createTestRouter`, `scriptedProvider`, `reply`, `fail`, `testClock`, `expectRoutes`, `collectStream`, seam fakes, `runChatTurn` |
 
@@ -93,13 +93,14 @@ Minimal full-stack wiring:
 
 ```ts
 // server.ts
-import { anthropic, openai, pelen } from "@pelen/kit/ai";
-import { aiSettingsFeature, chatFeature, createPelenServer } from "@pelen/kit/server";
+import { anthropic, memoryUsageLedger, openai, pelen } from "@pelen/kit/ai";
+import { aiSettingsFeature, chatFeature, createPelenServer, usageFeature } from "@pelen/kit/server";
 
 const router = pelen()
   .use(openai({ defaultModel: "gpt-6-luna" }))
   .use(anthropic({ defaultModel: "claude-sonnet-5-5" }))
   .fallback("openai", "anthropic")
+  .usage(memoryUsageLedger())
   .build();
 
 // Open for local development. Authenticate callers before deploying.
@@ -107,18 +108,23 @@ export const server = createPelenServer({
   router,
   chat: chatFeature(),
   settings: aiSettingsFeature({ ladder: true }),
+  usage: usageFeature(),
 });
 ```
 
-Mount `server.fetch` under `/api`. When `chatFeature()` and `aiSettingsFeature({ ladder: true | { store } })` share the same Router instance, `chatFeature` automatically honors both explicit Model Overrides and saved Ladder Overrides unless `route`, `resolveRouting`, or `agent.route` is set. Add `authorize` and per-user settings/ladder storage (`getOverride`, `setOverride`, `ladder: { store }`) for production. See [low-level handlers](https://pelen.dev/chat) for individual routes.
+Mount `server.fetch` under `/api`. On the same Router, `chatFeature()` automatically honors `aiSettingsFeature({ ladder: true | { store } })` overrides and Ladder Overrides unless `route`, `resolveRouting`, or `agent.route` is set. `usageFeature()` mounts `GET /api/ai/usage` independently (pass `resolveQuery` for tenant scoping). Add `authorize` and persistent stores for production. See https://pelen.dev/chat for low-level handlers.
 
 ```tsx
 // app.tsx
-import { createPelenChat, ChatPanel } from "@pelen/kit/ui";
+import { ChatPanel, UsageCostPanel, createPelenChat } from "@pelen/kit/ui";
 
 export function Assistant() {
   const chat = createPelenChat();
-  return <ChatPanel chat={chat} title="Assistant" />;
+  return <ChatPanel chat={chat} title="Assistant" showUsage />;
+}
+
+export function UsageOverview() {
+  return <UsageCostPanel />;
 }
 ```
 

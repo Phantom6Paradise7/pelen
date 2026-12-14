@@ -2,10 +2,12 @@ import { Hono } from "hono";
 import {
   createAiSettingsService,
   createChatEngine,
+  createUsageService,
   memoryLadderStore,
   memorySessionStore,
   type AiSettingsService,
   type ChatEngine,
+  type UsageService,
 } from "@pelen/kit/chat/server";
 import type { EvalEngine } from "@pelen/kit/eval/server";
 import {
@@ -15,6 +17,7 @@ import {
   createPelenFetchHandler,
   createPelenRouter,
   createSystemTrpcRouter,
+  createUsageTrpcRouter,
 } from "@pelen/kit/rpc/server";
 import { createNativeSystemSampler } from "@pelen/kit/system/native";
 import {
@@ -24,6 +27,7 @@ import {
   createPelenServer,
   evalFeature,
   systemFeature,
+  usageFeature,
 } from "@pelen/kit/server";
 import type { SystemSampler } from "@pelen/kit/system/server";
 import { createDemoAgent, createDemoCardStreamAdapter } from "./agent.js";
@@ -36,12 +40,14 @@ import { demoJobTool } from "./tools.js";
 function createDemoPelenRouter(
   chatEngine: ChatEngine<undefined>,
   aiSettingsService: AiSettingsService<undefined>,
+  usageService: UsageService<undefined>,
   systemSampler: SystemSampler,
   evalEngine: EvalEngine,
 ) {
   return createPelenRouter({
     chat: createChatTrpcRouter({ engine: chatEngine }),
     aiSettings: createAiSettingsTrpcRouter({ service: aiSettingsService }),
+    usage: createUsageTrpcRouter({ service: usageService }),
     system: createSystemTrpcRouter({ sampler: systemSampler }),
     eval: createEvalTrpcRouter({ engine: evalEngine }),
   });
@@ -90,9 +96,14 @@ export function createApp(env: Record<string, string | undefined>): Hono {
     onError: logError("chat"),
   });
 
+  const usageService = createUsageService<undefined>({
+    router: detected.router,
+  });
+
   const pelenRouter = createDemoPelenRouter(
     chatEngine,
     aiSettingsService,
+    usageService,
     sampler,
     evalSetup.engine,
   );
@@ -113,6 +124,7 @@ export function createApp(env: Record<string, string | undefined>): Hono {
       quickPicks,
       ladder: { store: ladderStore },
     }),
+    usage: usageFeature({ service: usageService }),
     system: systemFeature({ sampler, intervalMs: 2_000 }),
     eval: evalFeature({ engine: evalSetup.engine }),
     routes: [

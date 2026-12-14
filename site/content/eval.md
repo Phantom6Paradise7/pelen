@@ -112,9 +112,28 @@ export const handleEvalCopilot = createChatHandler({
 });
 ```
 
+## Usage attribution & cost visibility
+
+Every Router-backed eval component attaches `UsageAttribution` (`scope: "eval"`, plus role/run tags) so the shared `UsageLedger` accounts for eval spend separately from chat traffic:
+
+- **Targets, judges, panels, and copilot:** `createRouterPromptTarget`, `createStructuredTarget`, `llm_judge`, `judge_panel`, and `createEvalCopilotAgent` forward attribution to `@pelen/kit/ai` and capture normalized `EvalUsageMetrics` (`inputTokens`, `outputTokens`, `cachedInputTokens`, `costUsd`, and `costIncomplete`).
+- **Target vs. scorer vs. combined totals:** For backward compatibility with historical baselines, `EvalRunMetrics.costUsd` and `EvalRunMetrics.tokens` remain target-only totals. Judge and panel spend is aggregated separately in `EvalRunMetrics.scorerUsage`, and total run spend (target + scorers) is reported in `EvalRunMetrics.combinedUsage`.
+- **Incomplete pricing propagation:** When any model lacks a configured pricing entry (and reports tokens), `costIncomplete: true` propagates across `mergeEvalUsage(...usages)` and `computeCaseUsage(caseResult)` so UIs mark partial estimates transparently rather than silently treating unpriced calls as `$0`.
+
+```ts
+import { computeCaseUsage, mergeEvalUsage, type EvalCaseResult, type EvalUsageMetrics } from "@pelen/kit/eval";
+
+declare const caseResult: EvalCaseResult;
+declare const judgeUsage: EvalUsageMetrics;
+
+const caseTotals = computeCaseUsage(caseResult);
+const combined = mergeEvalUsage(caseTotals.targetUsage, caseTotals.scorerUsage, judgeUsage);
+console.log(combined?.costUsd, combined?.cachedInputTokens, combined?.costIncomplete);
+```
+
 ## Isomorphic client, stats & `<EvalLab>`
 
-`@pelen/kit/eval` works in any browser or server runtime with zero extra dependencies (`createEvalClient`, `reduceEvalRun`, `computeRunMetrics`, `wilsonInterval95`, `computeConcordance`, `compareRuns`, `safeArtifactUrl`, `parseEvalDatasetJsonl`, `serializeEvalDatasetJsonl`). In SolidJS apps, mount `<EvalLab>` from `@pelen/kit/ui` with either `createEvalClient` or `trpcEvalClient(trpc.eval)`:
+`@pelen/kit/eval` works in any browser or server runtime with zero extra dependencies (`createEvalClient`, `reduceEvalRun`, `computeRunMetrics`, `wilsonInterval95`, `computeConcordance`, `compareRuns`, `mergeEvalUsage`, `computeCaseUsage`, `safeArtifactUrl`, `parseEvalDatasetJsonl`, `serializeEvalDatasetJsonl`). In SolidJS apps, mount `<EvalLab>` from `@pelen/kit/ui` with either `createEvalClient` or `trpcEvalClient(trpc.eval)`:
 
 ```tsx
 import { sseTransport } from "@pelen/kit/chat";

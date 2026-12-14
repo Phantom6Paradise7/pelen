@@ -1,6 +1,6 @@
 # RPC (tRPC v11 + Zod v4)
 
-`@pelen/kit/rpc` and `@pelen/kit/rpc/server` provide an optional, end-to-end typed tRPC v11 + Zod v4 bridge over Pelen's chat engine, AI settings service, hardware telemetry sampler, and evaluation engine — keeping core `@pelen/kit/ai`, `@pelen/kit/chat`, `@pelen/kit/eval`, and `@pelen/kit/ui` completely free of tRPC or Zod dependencies.
+`@pelen/kit/rpc` and `@pelen/kit/rpc/server` provide an optional, end-to-end typed tRPC v11 + Zod v4 bridge over Pelen's chat engine, AI settings service, usage service, hardware telemetry sampler, and evaluation engine — keeping core `@pelen/kit/ai`, `@pelen/kit/chat`, `@pelen/kit/eval`, and `@pelen/kit/ui` completely free of tRPC or Zod dependencies.
 
 ## Optional peer dependencies
 
@@ -12,13 +12,14 @@ npm install zod@^4 @trpc/server@^11 @trpc/client@^11
 
 ## Server: composing `createPelenRouter`
 
-Build sub-routers around Pelen's transport-agnostic services (`createChatEngine`, `createAiSettingsService`, `createSystemSampler`, `createEvalEngine`), compose them with `createPelenRouter`, and expose them through Fetch or Hono:
+Build sub-routers around Pelen's transport-agnostic services (`createChatEngine`, `createAiSettingsService`, `createUsageService`, `createSystemSampler`, `createEvalEngine`), compose them with `createPelenRouter`, and expose them through Fetch or Hono:
 
 ```ts
-import { anthropic, openai, pelen } from "@pelen/kit/ai";
+import { anthropic, memoryUsageLedger, openai, pelen } from "@pelen/kit/ai";
 import {
   createAiSettingsService,
   createChatEngine,
+  createUsageService,
   memoryLadderStore,
   memorySessionStore,
 } from "@pelen/kit/chat/server";
@@ -31,6 +32,7 @@ import {
   createPelenFetchHandler,
   createPelenRouter,
   createSystemTrpcRouter,
+  createUsageTrpcRouter,
 } from "@pelen/kit/rpc/server";
 import { createNativeSystemSampler } from "@pelen/kit/system/native";
 
@@ -38,9 +40,11 @@ const router = pelen()
   .use(anthropic({ defaultModel: "claude-sonnet-5-5" }))
   .use(openai({ defaultModel: "gpt-6-luna" }))
   .fallback("anthropic", "openai")
+  .usage(memoryUsageLedger())
   .build();
 
 const aiSettingsService = createAiSettingsService({ router, ladderStore: memoryLadderStore() });
+const usageService = createUsageService({ router });
 const chatEngine = createChatEngine({
   router,
   store: memorySessionStore(),
@@ -52,6 +56,7 @@ const evalEngine = createEvalEngine({ store: memoryEvalStore(), router });
 export const appRouter = createPelenRouter({
   chat: createChatTrpcRouter({ engine: chatEngine }),
   aiSettings: createAiSettingsTrpcRouter({ service: aiSettingsService }),
+  usage: createUsageTrpcRouter({ service: usageService }),
   system: createSystemTrpcRouter({ sampler: systemSampler, intervalMs: 2000 }),
   eval: createEvalTrpcRouter({ engine: evalEngine }),
 });
@@ -69,7 +74,7 @@ export const handleTrpc = createPelenFetchHandler({
 // app.all("/api/trpc/*", createHonoTrpcRoute({ router: appRouter, endpoint: "/api/trpc" }));
 ```
 
-`createPelenFetchHandler` enforces a request body cap (`maxBodyBytes`, default 1 MiB), attaches `cache-control: no-store`, and sanitizes Zod validation errors without leaking stack traces or provider secrets.
+`createPelenFetchHandler` enforces a request body cap (`maxBodyBytes`, default 1 MiB), attaches `cache-control: no-store`, and sanitizes Zod validation errors without leaking stack traces or provider secrets. When using a typed principal context (`Ctx`), pass `createContext` to `createPelenFetchHandler` and a shared `trpc` instance (`createPelenTrpc<PelenTrpcContext<Ctx>>`) to `createUsageTrpcRouter({ service, trpc })` so `UsageService.resolveQuery(ctx, query)` receives the authenticated principal.
 
 ## Client: `createPelenClient` & UI adapters
 
@@ -82,6 +87,7 @@ import {
   trpcChatTransport,
   trpcEvalClient,
   trpcSystemTelemetryClient,
+  trpcUsageClient,
 } from "@pelen/kit/rpc";
 
 // In your client module, import the router type: import type { AppRouter } from "../server/router";
@@ -93,11 +99,17 @@ export const trpc = createPelenClient<AppRouter>({
 // Plug directly into @pelen/kit/ui controllers:
 export const chatTransport = trpcChatTransport(trpc);
 export const aiSettingsClient = trpcAiSettingsClient(trpc);
+export const usageClient = trpcUsageClient(trpc);
 export const systemClient = trpcSystemTelemetryClient(trpc);
 export const evalClient = trpcEvalClient(trpc.eval);
+
+// Forward AbortSignal on usage queries (for example from createUsageCost):
+const controller = new AbortController();
+const usageSnapshot = await usageClient.get({ scope: "chat" }, { signal: controller.signal });
+void usageSnapshot;
 ```
 
-Because `trpcChatTransport`, `trpcAiSettingsClient` (which exposes `ladder.save`, `ladder.models`, and `ladder.refreshModels` matching `aiSettings.ladder.*`), `trpcSystemTelemetryClient`, and `trpcEvalClient` implement the exact same interfaces as Pelen's SSE/HTTP transports, `<ChatPanel>`, `<AiSettingsPanel>` (including `<FallbackLadderEditor>`), `<SystemStatusStrip>`, and `<EvalLab>` work unchanged.
+Because `trpcChatTransport`, `trpcAiSettingsClient` (which exposes `ladder.save`, `ladder.models`, and `ladder.refreshModels` matching `aiSettings.ladder.*`), `trpcUsageClient`, `trpcSystemTelemetryClient`, and `trpcEvalClient` implement the exact same interfaces as Pelen's SSE/HTTP transports, `<ChatPanel>`, `<AiSettingsPanel>` (including `<FallbackLadderEditor>`), `<UsageCostPanel>`, `<SystemStatusStrip>`, and `<EvalLab>` work unchanged.
 
 ## Zod v4 helpers for AI tools & structured output
 
@@ -144,8 +156,9 @@ const ReleaseNotes = zodStructuredSchema(
 
 `@pelen/kit/rpc` also exports reusable Zod v4 schemas for every core contract:
 
-- `ChatRequestSchema`, `ChatEventSchema`, `ChatAttachmentRefSchema`, `ChatSessionSummarySchema`, `StoredChatMessageSchema`, `MediaPartSchema`
+- `ChatRequestSchema`, `ChatEventSchema`, `ChatUsageSchema`, `ChatAttachmentRefSchema`, `ChatSessionSummarySchema`, `StoredChatMessageSchema`, `UiMessageSchema`, `MediaPartSchema`
 - `AiModelOverrideSchema`, `AiSettingsSnapshotSchema`, `AiLadderStateSchema`, `AiLadderWriteSchema`, `AiProviderModelsInputSchema`, `AiProviderModelOptionSchema`, `AiProviderModelsSchema`, `AiProviderModelSourceSchema`, `AiProviderModelDiscoveryIssueSchema`
+- `UsageSnapshotQuerySchema`, `UsageSnapshotTotalsSchema`, `UsageSnapshotRowSchema`, `UsageSnapshotCapSchema`, `UsageSnapshotBudgetSchema`, `UsageSnapshotSchema`
 - `SystemSnapshotSchema`
-- `EvalDatasetSchema`, `EvalCaseSchema`, `EvalArtifactSchema`, `EvalScorerSpecSchema`, `EvalRunSchema`, `EvalEventSchema`, `EvalHumanReviewSchema`, and procedure input schemas
+- `EvalDatasetSchema`, `EvalCaseSchema`, `EvalArtifactSchema`, `EvalScorerSpecSchema`, `EvalRunSchema`, `EvalUsageMetricsSchema`, `EvalEventSchema`, `EvalHumanReviewSchema`, and procedure input schemas
 - `ThemeIdSchema`

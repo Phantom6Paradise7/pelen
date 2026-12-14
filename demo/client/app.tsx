@@ -9,6 +9,7 @@ import {
   IconCheck,
   IconCode,
   IconCpu,
+  IconDatabase,
   IconGitBranch,
   IconImage,
   IconMessage,
@@ -33,6 +34,7 @@ import { Icons } from "./pages/icons.js";
 import { Operations } from "./pages/operations.js";
 import { Settings } from "./pages/settings.js";
 import { Telemetry } from "./pages/telemetry.js";
+import { UsagePage } from "./pages/usage.js";
 import { TelemetryProvider, useDemoTelemetry } from "./telemetry-context.js";
 
 const nav: NavItem[] = [
@@ -44,6 +46,7 @@ const nav: NavItem[] = [
   { href: "/operations", label: "Operations", icon: IconGitBranch },
   { href: "/icons", label: "Icons", icon: IconSparkles },
   { href: "/components", label: "Components", icon: IconCode },
+  { href: "/usage", label: "Usage", icon: IconDatabase },
   { href: "/settings", label: "AI Settings", icon: IconSliders },
 ];
 
@@ -114,6 +117,7 @@ function Layout(props: ParentProps) {
         link={RouterLink}
         onNewChat={context.newChat}
         renderers={demoChatRenderers}
+        showUsage
       >
         <ChatPanel
           variant="drawer"
@@ -153,6 +157,7 @@ export function App() {
       <Route path="/operations" component={Operations} />
       <Route path="/icons" component={Icons} />
       <Route path="/components" component={Components} />
+      <Route path="/usage" component={UsagePage} />
       <Route path="/settings" component={Settings} />
     </Router>
   );

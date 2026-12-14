@@ -122,9 +122,15 @@ export const appRouter = createPelenRouter({
 
 ```
 
+### Usage Attribution & Cost Accounting
+
+- Router-backed targets (`createRouterPromptTarget`, `createStructuredTarget`), `llm_judge`, `judge_panel`, and `createEvalCopilotAgent` attach `UsageAttribution` (`scope: "eval"`) on every Router request and capture `EvalUsageMetrics` (`inputTokens`, `outputTokens`, `cachedInputTokens`, `costUsd`, `costIncomplete`).
+- For historical baseline compatibility, `EvalRunMetrics.costUsd` and `EvalRunMetrics.tokens` remain target-only totals; judge/panel spend lives in `EvalRunMetrics.scorerUsage` and total run spend in `EvalRunMetrics.combinedUsage`.
+- Use `mergeEvalUsage` and `computeCaseUsage` from `@pelen/kit/eval` to combine target and scorer metrics while preserving `cachedInputTokens` and propagating `costIncomplete: true` whenever any call lacks a configured pricing rate.
+
 ### Browser Client, Stats & `<EvalLab>` (`@pelen/kit/eval` + `@pelen/kit/ui`)
 
-`@pelen/kit/eval` exports isomorphic helpers (`createEvalClient`, `computeRunMetrics`, `wilsonInterval95`, `computeConcordance`, `compareRuns`, `safeArtifactUrl`, `reduceEvalRun`, `parseEvalDatasetJsonl`, `serializeEvalDatasetJsonl`). `@pelen/kit/rpc` exports `trpcEvalClient(trpc.eval)` as a drop-in `EvalClient`. For custom layouts outside `<EvalLab>`, use `createEvalLab({ client })` directly and trigger `controller.refresh()` on mount.
+`@pelen/kit/eval` exports isomorphic helpers (`createEvalClient`, `computeRunMetrics`, `wilsonInterval95`, `computeConcordance`, `compareRuns`, `mergeEvalUsage`, `computeCaseUsage`, `safeArtifactUrl`, `reduceEvalRun`, `parseEvalDatasetJsonl`, `serializeEvalDatasetJsonl`). `@pelen/kit/rpc` exports `trpcEvalClient(trpc.eval)` as a drop-in `EvalClient`. For custom layouts outside `<EvalLab>`, use `createEvalLab({ client })` directly and trigger `controller.refresh()` on mount.
 
 ```tsx
 import { createEvalClient } from "@pelen/kit/eval";

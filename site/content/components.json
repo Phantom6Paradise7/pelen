@@ -396,6 +396,24 @@
     "propsInterface": "ProviderStatusListProps"
   },
   {
+    "slug": "cost-badge",
+    "name": "CostBadge",
+    "export": "CostBadge",
+    "category": "ai",
+    "description": "Compact inline badge displaying estimated USD spend and/or token counts with tabular numerals, preserving valid zero values and marking incomplete pricing estimates.",
+    "usage": "import { CostBadge } from \"@pelen/kit/ui\";\n\nexport function TurnCost() {\n  return (\n    <div class=\"flex flex-wrap gap-2\">\n      <CostBadge costUsd={0.0042} tokens={2_400} />\n      <CostBadge costUsd={0.42} tokens={18_500} costIncomplete />\n    </div>\n  );\n}",
+    "propsInterface": "CostBadgeProps"
+  },
+  {
+    "slug": "usage-cost-panel",
+    "name": "UsageCostPanel",
+    "export": "UsageCostPanel",
+    "category": "ai",
+    "description": "Composed Usage & Cost reporting panel backed by createUsageCost with preset time-range switching (24h, 7d, 30d, all), KPI cards, Budget Policy utilization bars, and provider, model, and scope breakdowns.",
+    "usage": "import { UsageCostPanel } from \"@pelen/kit/ui\";\n\n// Talks to usageFeature() / createUsageHandler() at GET /api/ai/usage, or pass client={trpcUsageClient(trpc)}.\nexport function UsagePage() {\n  return <UsageCostPanel endpoint=\"/api/ai/usage\" initialRange=\"7d\" />;\n}",
+    "propsInterface": "UsageCostPanelProps"
+  },
+  {
     "slug": "code-block",
     "name": "CodeBlock",
     "export": "CodeBlock",
