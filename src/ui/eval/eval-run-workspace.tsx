@@ -1,11 +1,15 @@
 import { createEffect, createMemo, createSignal, For, on, Show, type JSX } from "solid-js";
-import type {
-  EvalCase,
-  EvalCaseResult,
-  EvalCaseStatus,
-  EvalHumanReview,
-  EvalRun,
+import {
+  mergeEvalUsage,
+  type EvalCase,
+  type EvalCaseResult,
+  type EvalCaseStatus,
+  type EvalHumanReview,
+  type EvalRun,
+  type EvalRunMetrics,
+  type EvalUsageMetrics,
 } from "../../eval/index.js";
+import { CostBadge } from "../ai/cost-badge.js";
 import { cn } from "../cn.js";
 import { DataTable, type DataTableColumn } from "../data/data-table.js";
 import { IconPin, IconPlay, IconSquare } from "../icons.js";
@@ -43,8 +47,65 @@ function caseStatusVariant(status: EvalCaseStatus): BadgeProps["variant"] {
   return "destructive";
 }
 
+function isUsableNonNegative(value: number | undefined): value is number {
+  return value !== undefined && Number.isFinite(value) && value >= 0;
+}
+
+function sumUsageTokens(usage: EvalUsageMetrics | undefined): number | undefined {
+  if (usage === undefined) return undefined;
+  const hasInput = isUsableNonNegative(usage.inputTokens);
+  const hasOutput = isUsableNonNegative(usage.outputTokens);
+  if (!hasInput && !hasOutput) return undefined;
+  if (hasInput && hasOutput) {
+    const sum = usage.inputTokens! + usage.outputTokens!;
+    return Number.isFinite(sum) ? sum : Number.MAX_VALUE;
+  }
+  return hasInput ? usage.inputTokens : usage.outputTokens;
+}
+
+function resolveRunUsageDisplay(
+  metrics: EvalRunMetrics | undefined,
+): { costUsd?: number; tokens?: number; costIncomplete?: boolean } | undefined {
+  if (metrics === undefined) return undefined;
+  if (metrics.scorerUsage !== undefined) {
+    const combined =
+      metrics.combinedUsage ??
+      mergeEvalUsage(
+        {
+          ...(isUsableNonNegative(metrics.tokens?.input)
+            ? { inputTokens: metrics.tokens.input }
+            : {}),
+          ...(isUsableNonNegative(metrics.tokens?.output)
+            ? { outputTokens: metrics.tokens.output }
+            : {}),
+          ...(isUsableNonNegative(metrics.costUsd) ? { costUsd: metrics.costUsd } : {}),
+        },
+        metrics.scorerUsage,
+      );
+    const costUsd = isUsableNonNegative(combined?.costUsd) ? combined.costUsd : undefined;
+    const tokens = sumUsageTokens(combined);
+    if (costUsd === undefined && tokens === undefined) return undefined;
+    return {
+      ...(costUsd !== undefined ? { costUsd } : {}),
+      ...(tokens !== undefined ? { tokens } : {}),
+      ...(combined?.costIncomplete ? { costIncomplete: true } : {}),
+    };
+  }
+  const costUsd = isUsableNonNegative(metrics.costUsd) ? metrics.costUsd : undefined;
+  const tokens = isUsableNonNegative(metrics.tokens?.total) ? metrics.tokens.total : undefined;
+  if (costUsd === undefined && tokens === undefined) return undefined;
+  return {
+    ...(costUsd !== undefined ? { costUsd } : {}),
+    ...(tokens !== undefined ? { tokens } : {}),
+  };
+}
+
 /**
  * Eval Run history, live SSE progress tracking, status filter chips, split case results table, and case inspector.
+ *
+ * Surfaces a compact {@link CostBadge} run cost and token summary beside pass rate and latency
+ * in the selected run header whenever metrics are available, without fabricating zeros for runs
+ * that have not reported metrics.
  *
  * @example
  * ```tsx
@@ -89,6 +150,18 @@ export function EvalRunWorkspace(props: EvalRunWorkspaceProps): JSX.Element {
     const id = props.controller.selectedRunId();
     return props.controller.runs().find((r) => r.id === id);
   });
+
+  const selectedRunMetrics = createMemo<EvalRunMetrics | undefined>(() => {
+    const run = selectedRun();
+    if (!run) return undefined;
+    const stream = props.controller.streamState();
+    if (stream && stream.runId === run.id && stream.liveMetrics) {
+      return stream.liveMetrics;
+    }
+    return run.metrics;
+  });
+
+  const runUsageDisplay = createMemo(() => resolveRunUsageDisplay(selectedRunMetrics()));
 
   const activeDataset = createMemo(() => {
     const dsId = selectedRun()?.datasetId ?? props.controller.selectedDatasetId();
@@ -476,15 +549,30 @@ export function EvalRunWorkspace(props: EvalRunWorkspaceProps): JSX.Element {
                   </Show>
                 </div>
 
-                <Show when={selectedRun()?.metrics}>
-                  {(m) => (
-                    <p
-                      data-eval-run-summary
-                      class="font-mono text-xs text-muted-foreground tabular-nums"
-                    >
-                      {`${m().passCount}/${m().totalCases} passed · ${formatPercent(m().passRate)} · p50 ${formatLatency(m().latencyMs.p50)}`}
-                    </p>
-                  )}
+                <Show when={selectedRun()?.metrics || runUsageDisplay()}>
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <Show when={selectedRun()?.metrics}>
+                      {(m) => (
+                        <p
+                          data-eval-run-summary
+                          class="font-mono text-xs text-muted-foreground tabular-nums"
+                        >
+                          {`${m().passCount}/${m().totalCases} passed · ${formatPercent(m().passRate)} · p50 ${formatLatency(m().latencyMs.p50)}`}
+                        </p>
+                      )}
+                    </Show>
+                    <Show when={runUsageDisplay()}>
+                      {(usage) => (
+                        <span data-eval-run-cost class="inline-flex shrink-0 items-center">
+                          <CostBadge
+                            {...(usage().costUsd !== undefined ? { costUsd: usage().costUsd } : {})}
+                            {...(usage().tokens !== undefined ? { tokens: usage().tokens } : {})}
+                            {...(usage().costIncomplete ? { costIncomplete: true } : {})}
+                          />
+                        </span>
+                      )}
+                    </Show>
+                  </div>
                 </Show>
 
                 {/* Status filter chips */}

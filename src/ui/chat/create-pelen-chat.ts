@@ -13,6 +13,7 @@ import {
   type ChatRequest,
   type ChatState,
   type ChatTransport,
+  type ChatUsage,
   type UiMessage,
 } from "../../chat/index.js";
 import { usePelenApi } from "../api/pelen-api.js";
@@ -60,6 +61,8 @@ export interface PelenChat {
   activityLabel?: Accessor<string | undefined>;
   /** Active Chat Session id, if any. */
   sessionId: Accessor<string | undefined>;
+  /** Aggregated token usage and estimated cost across completed assistant messages in this Chat Session, if any. */
+  sessionUsage?: Accessor<ChatUsage | undefined>;
   /** Sends a user message and streams the reply. Ignored while a reply is streaming. */
   send(text: string, attachments?: ChatAttachmentRef[]): Promise<void>;
   /** Aborts the in-flight reply and marks it `"aborted"`. */
@@ -129,7 +132,7 @@ function hasTransportGetter(options: object): boolean {
  * `send()`/`retry()`, so a getter-backed transport can switch between runs.
  *
  * @param opts - {@link CreatePelenChatOptions}.
- * @returns A {@link PelenChat} exposing reactive messages and status plus `send`, `stop`, `retry`, `reset` and `loadSession`.
+ * @returns A {@link PelenChat} exposing reactive messages, status and `sessionUsage` plus `send`, `stop`, `retry`, `reset` and `loadSession`.
  * @remarks Throws a `TypeError` when the resolved API Base contains `?` or `#` (default transport only).
  * Isomorphic: works with any Chat Transport, such as `sseTransport` against a Chat Handler
  * or `scriptedTransport` for server-free previews.
@@ -395,6 +398,7 @@ export function createPelenChat(opts: CreatePelenChatOptions = {}): PelenChat {
     statusLabel: () => state.statusLabel,
     activityLabel: () => state.activityLabel,
     sessionId: () => state.sessionId,
+    sessionUsage: () => state.sessionUsage,
     send,
     stop,
     retry,

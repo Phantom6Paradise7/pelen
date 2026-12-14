@@ -2,6 +2,7 @@ import {
   createMemo, createSignal, ErrorBoundary, For, Match, onCleanup, Show, Switch, untrack, type JSX,
 } from "solid-js";
 import { messageText, type TextPart, type ToolPart, type UiMessage } from "../../chat/index.js";
+import { CostBadge } from "../ai/cost-badge.js";
 import { cn } from "../cn.js";
 import { IconAlert, IconCheck, IconCopy, IconRefresh } from "../icons.js";
 import { AudioPlayer } from "../media/audio-player.js";
@@ -16,6 +17,7 @@ import { ChatActivityIndicator } from "./chat-activity-indicator.js";
 import { AssistantImageGallery, UserAttachmentList } from "./chat-media.js";
 import {
   lookupRenderer,
+  resolveChatUsageDisplay,
   UnsupportedChatCard,
   useChatRendererOptions,
   type ChatMediaSegment,
@@ -197,6 +199,16 @@ function AssistantMessage(props: ChatMessageProps): JSX.Element {
 
   const showCalmIndicator = (): boolean =>
     !props.showToolDetails && (isStreaming() || toolParts().length > 0);
+  const usageDisplay = createMemo(() => {
+    if (!options.showUsage || props.message.status !== "done") {
+      return undefined;
+    }
+    return resolveChatUsageDisplay(props.message.usage);
+  });
+  const routeModel = (): string | undefined => {
+    const model = props.message.route?.model?.trim();
+    return model && model.length > 0 ? model : undefined;
+  };
 
   return (
     <div
@@ -349,6 +361,25 @@ function AssistantMessage(props: ChatMessageProps): JSX.Element {
         )}
       </Show>
 
+      <Show when={usageDisplay()}>
+        {(usage) => (
+          <div class="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+            <CostBadge
+              {...(usage().costUsd !== undefined ? { costUsd: usage().costUsd } : {})}
+              {...(usage().tokens !== undefined ? { tokens: usage().tokens } : {})}
+              {...(usage().costIncomplete ? { costIncomplete: true } : {})}
+            />
+            <Show when={routeModel()}>
+              {(model) => (
+                <span class="truncate font-mono text-[11px] text-muted-foreground">
+                  {model()}
+                </span>
+              )}
+            </Show>
+          </div>
+        )}
+      </Show>
+
       <Show when={!isStreaming() && text().length > 0}>
         <div class="flex items-center gap-1 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
           <button
@@ -397,7 +428,10 @@ function AssistantMessage(props: ChatMessageProps): JSX.Element {
  * Renders a user bubble or an assistant message with Markdown, media, reasoning, activity and errors.
  *
  * Assistant messages use the local and inherited {@link ChatRendererProps} for
- * Custom Parts, tools and media. Read part data inside JSX to observe streamed updates.
+ * Custom Parts, tools, media and opt-in usage visibility (`showUsage`, default `false`).
+ * When `showUsage` is enabled, completed assistant messages with usable accounting render a
+ * {@link CostBadge} and an optional route model hint. Read part data inside JSX to observe
+ * streamed updates.
  *
  * @example
  * ```tsx

@@ -1,9 +1,15 @@
 import { children, createMemo, For, Show, type JSX } from "solid-js";
 import { safeMediaUrl, type ChatAttachmentRef } from "../../chat/index.js";
+import { CostBadge } from "../ai/cost-badge.js";
 import { cn } from "../cn.js";
 import { ChatComposer, type ChatComposerProps } from "./chat-composer.js";
 import type { ChatMessageProps } from "./chat-message.js";
-import { ChatRendererScope, type ChatRendererProps } from "./chat-renderers.js";
+import {
+  ChatRendererScope,
+  resolveChatUsageDisplay,
+  useShowUsage,
+  type ChatRendererProps,
+} from "./chat-renderers.js";
 import { ChatThread } from "./chat-thread.js";
 import type { PelenChat } from "./create-pelen-chat.js";
 
@@ -53,8 +59,10 @@ const VARIANT_CLASSES: Record<NonNullable<ChatPanelProps["variant"]>, string> = 
  * Connects a {@link PelenChat} to a {@link ChatThread} and a
  * {@link ChatComposer}, with optional header, notice slot, empty state and suggestions.
  *
- * The thread inherits the panel's {@link ChatRendererProps} and session ID.
- * Renderer follow-ups skip composer attachments and return `false` while streaming.
+ * The thread inherits the panel's {@link ChatRendererProps} (including opt-in `showUsage`,
+ * default `false`) and session ID. When `showUsage` resolves to `true` and `chat.sessionUsage`
+ * carries usable accounting, the panel renders one compact Chat Session usage summary above
+ * the composer. Renderer follow-ups skip composer attachments and return `false` while streaming.
  *
  * @example
  * ```tsx
@@ -74,12 +82,29 @@ const VARIANT_CLASSES: Record<NonNullable<ChatPanelProps["variant"]>, string> = 
  *   );
  * }
  * ```
+ * @example
+ * Opt-in usage and estimated cost visibility
+ * ```tsx
+ * import { ChatPanel, createPelenChat } from "@pelen/kit/ui";
+ * import type { ChatTransport } from "@pelen/kit/chat";
+ *
+ * declare const transport: ChatTransport;
+ *
+ * export function CostAwareAssistant() {
+ *   const chat = createPelenChat({ transport });
+ *   return <ChatPanel chat={chat} showUsage />;
+ * }
+ * ```
  */
 export function ChatPanel(props: ChatPanelProps): JSX.Element {
   // Read `chat` once per change: an inline `chat={createPelenChat(...)}` compiles to a
   // getter that would otherwise build a fresh chat on every access.
   const chat = createMemo(() => props.chat);
+  const showUsage = useShowUsage(props);
   const streaming = (): boolean => chat().status() === "streaming";
+  const sessionUsageDisplay = createMemo(() =>
+    showUsage() ? resolveChatUsageDisplay(chat().sessionUsage?.()) : undefined,
+  );
   const hasSuggestions = (): boolean => (props.suggestions?.length ?? 0) > 0;
   const statusLabel = (): string | undefined =>
     streaming() ? chat().statusLabel() || undefined : undefined;
@@ -202,6 +227,21 @@ export function ChatPanel(props: ChatPanelProps): JSX.Element {
             <p role="status" class="shrink-0 px-4 pb-1 text-xs text-muted-foreground">
               {label()}
             </p>
+          )}
+        </Show>
+        <Show when={sessionUsageDisplay()}>
+          {(usage) => (
+            <div
+              data-chat-session-usage
+              class="flex shrink-0 items-center justify-between gap-2 border-t border-border/60 px-4 py-1.5 text-xs text-muted-foreground"
+            >
+              <span>Session</span>
+              <CostBadge
+                {...(usage().costUsd !== undefined ? { costUsd: usage().costUsd } : {})}
+                {...(usage().tokens !== undefined ? { tokens: usage().tokens } : {})}
+                {...(usage().costIncomplete ? { costIncomplete: true } : {})}
+              />
+            </div>
           )}
         </Show>
         <div class="shrink-0 p-3">

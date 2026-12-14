@@ -47,6 +47,7 @@ function trackMessages(messages: UiMessage[]): void {
   for (const message of messages) {
     void message.status;
     void message.error;
+    void message.usage;
     for (const part of message.parts) {
       if (part.type === "tool") {
         void part.status;
@@ -67,9 +68,10 @@ function trackMessages(messages: UiMessage[]): void {
  * Renders a scrollable, polite live log of chat messages that sticks to the bottom
  * while the user is there and offers a "Jump to latest" pill otherwise.
  *
- * Messages inherit the thread's {@link ChatRendererProps}. Within one session, a stable
- * message ID preserves the row across updates. Renderer state also depends on the
- * segment and renderer function keeping their identities. Changing the session ID resets the rows.
+ * Messages inherit the thread's {@link ChatRendererProps}, including opt-in `showUsage`
+ * (default `false`). Within one session, a stable message ID preserves the row across
+ * updates. Renderer state also depends on the segment and renderer function keeping their
+ * identities. Changing the session ID resets the rows.
  *
  * @example
  * ```tsx

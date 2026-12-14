@@ -1130,8 +1130,9 @@ describe("EvalCaseInspector", () => {
 
     expect(within(header!).getByText("12.4 s")).toHaveClass("whitespace-nowrap");
     expect(header!.textContent).not.toContain("12360");
-    expect(within(header!).getByText("1,545 tok")).toBeInTheDocument();
-    expect(header!.textContent).not.toContain("$0");
+    const costBadge = within(header!).getByText("$0.00 · 1.5k tok");
+    expect(costBadge).toBeInTheDocument();
+    expect(costBadge).toHaveAttribute("aria-label", "Estimated cost $0.00 · 1,545 tokens");
 
     // Failure-first: hard fail, then soft fails in original order; 3 pills + overflow.
     expect(within(header!).getByText("Refund Policy Gate")).toBeInTheDocument();

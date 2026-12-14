@@ -1,5 +1,11 @@
 import { createContext, createMemo, useContext, type JSX } from "solid-js";
-import type { ChatJsonValue, CustomPart, MediaPart, ToolPart } from "../../chat/index.js";
+import type {
+  ChatJsonValue,
+  ChatUsage,
+  CustomPart,
+  MediaPart,
+  ToolPart,
+} from "../../chat/index.js";
 
 /** Chat Session and message IDs identifying the origin of a renderer action. */
 export interface ChatRenderIds {
@@ -86,11 +92,12 @@ export type ChatMediaSegment =
     };
 
 /**
- * Chat Renderer Registry and action handler shared by chat surfaces.
+ * Chat Renderer Registry, usage visibility and action handler shared by chat surfaces.
  *
  * {@link ChatSidebar}, {@link ChatPanel}, {@link ChatThread} and {@link ChatMessage}
- * inherit enclosing settings. Renderer maps merge by key. The nearest media renderer
- * and action handler take precedence.
+ * inherit enclosing settings. Renderer maps merge by key. The nearest media renderer,
+ * action handler and `showUsage` flag take precedence; an explicit `showUsage={false}`
+ * overrides an inherited `true`.
  */
 export interface ChatRendererProps {
   /**
@@ -117,6 +124,13 @@ export interface ChatRendererProps {
    * @default undefined — inherit the enclosing handler, if any.
    */
   onAction?: (action: ChatRenderAction, ids: ChatRenderIds) => void | Promise<void>;
+  /**
+   * Shows estimated cost and token usage badges on completed assistant messages and a
+   * compact Chat Session usage summary in {@link ChatPanel}. Inherited by descendant
+   * chat surfaces; pass `false` explicitly to override an enclosing `true`.
+   * @default false
+   */
+  showUsage?: boolean;
 }
 
 type Send = ChatRenderContext["send"];
@@ -126,6 +140,7 @@ interface RendererOptions {
   readonly toolRenderers: ChatRendererProps["toolRenderers"];
   readonly renderMedia: ChatRendererProps["renderMedia"];
   readonly onAction: ChatRendererProps["onAction"];
+  readonly showUsage: boolean;
   readonly send: Send | undefined;
 }
 
@@ -182,9 +197,64 @@ export function useChatRendererOptions(
     get onAction() {
       return local.onAction ?? parent?.onAction;
     },
+    get showUsage() {
+      return local.showUsage ?? parent?.showUsage ?? false;
+    },
     get send() {
       return localSend?.() ?? parent?.send;
     },
+  };
+}
+
+export function useShowUsage(local: ChatRendererProps): () => boolean {
+  const parent = useContext(ChatRenderersContext);
+  return () => local.showUsage ?? parent?.showUsage ?? false;
+}
+
+function isUsableNonNegative(value: number | undefined): value is number {
+  return value !== undefined && Number.isFinite(value) && value >= 0;
+}
+
+export interface ResolvedChatUsageDisplay {
+  readonly costUsd?: number;
+  readonly tokens?: number;
+  readonly costIncomplete?: boolean;
+}
+
+export function resolveChatUsageDisplay(
+  usage: ChatUsage | undefined,
+): ResolvedChatUsageDisplay | undefined {
+  if (usage === undefined) {
+    return undefined;
+  }
+  const costUsd = isUsableNonNegative(usage.estimatedCostUsd)
+    ? usage.estimatedCostUsd
+    : undefined;
+
+  let tokens: number | undefined;
+  if (isUsableNonNegative(usage.totalTokens)) {
+    tokens = usage.totalTokens;
+  } else {
+    const hasInput = isUsableNonNegative(usage.inputTokens);
+    const hasOutput = isUsableNonNegative(usage.outputTokens);
+    if (hasInput && hasOutput) {
+      const sum = usage.inputTokens! + usage.outputTokens!;
+      tokens = Number.isFinite(sum) ? sum : undefined;
+    } else if (hasInput) {
+      tokens = usage.inputTokens;
+    } else if (hasOutput) {
+      tokens = usage.outputTokens;
+    }
+  }
+
+  if (costUsd === undefined && tokens === undefined) {
+    return undefined;
+  }
+
+  return {
+    ...(costUsd !== undefined ? { costUsd } : {}),
+    ...(tokens !== undefined ? { tokens } : {}),
+    ...(usage.costIncomplete === true ? { costIncomplete: true } : {}),
   };
 }
 

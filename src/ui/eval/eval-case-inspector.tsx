@@ -1,12 +1,16 @@
 import { createMemo, For, Show, type JSX } from "solid-js";
-import type {
-  EvalCase,
-  EvalCaseResult,
-  EvalCaseStatus,
-  EvalHumanReview,
-  EvalHumanReviewInput,
-  EvalScorerResult,
+import {
+  computeCaseUsage,
+  type EvalCase,
+  type EvalCaseResult,
+  type EvalCaseStatus,
+  type EvalHumanReview,
+  type EvalHumanReviewInput,
+  type EvalScorerResult,
+  type EvalUsageMetrics,
 } from "../../eval/index.js";
+import { CostBadge } from "../ai/cost-badge.js";
+import { formatCostUsd, formatTokenCount } from "../ai/format-usage.js";
 import { cn } from "../cn.js";
 import { CodeBlock } from "../code/code-block.js";
 import { IconAlert, IconSparkles } from "../icons.js";
@@ -57,13 +61,50 @@ function formatJson(value: unknown): string {
   }
 }
 
-function formatCostUsd(cost: number | undefined): string | undefined {
-  if (cost === undefined || !Number.isFinite(cost)) return undefined;
-  return cost < 0.01 ? `$${cost.toFixed(4)}` : `$${cost.toFixed(3)}`;
+function isUsableNonNegative(value: number | undefined): value is number {
+  return value !== undefined && Number.isFinite(value) && value >= 0;
+}
+
+function sumUsageTokens(usage: EvalUsageMetrics | undefined): number | undefined {
+  if (usage === undefined) return undefined;
+  const hasInput = isUsableNonNegative(usage.inputTokens);
+  const hasOutput = isUsableNonNegative(usage.outputTokens);
+  if (!hasInput && !hasOutput) return undefined;
+  if (hasInput && hasOutput) {
+    const sum = usage.inputTokens! + usage.outputTokens!;
+    return Number.isFinite(sum) ? sum : Number.MAX_VALUE;
+  }
+  return hasInput ? usage.inputTokens : usage.outputTokens;
+}
+
+function formatUsageSegment(label: string, usage: EvalUsageMetrics | undefined): string | undefined {
+  if (usage === undefined) return undefined;
+  if (isUsableNonNegative(usage.costUsd)) {
+    return `${label} ${usage.costIncomplete ? "~" : ""}${formatCostUsd(usage.costUsd)}`;
+  }
+  const tokens = sumUsageTokens(usage);
+  if (tokens !== undefined) {
+    return `${label} ${formatTokenCount(tokens)} tok${usage.costIncomplete ? " (unpriced)" : ""}`;
+  }
+  return undefined;
+}
+
+function formatCaseUsageBreakdown(
+  targetUsage: EvalUsageMetrics | undefined,
+  scorerUsage: EvalUsageMetrics | undefined,
+): string | undefined {
+  const parts = [
+    formatUsageSegment("Target", targetUsage),
+    formatUsageSegment("Judge", scorerUsage),
+  ].filter((part): part is string => part !== undefined);
+  return parts.length > 0 ? parts.join(" \u00b7 ") : undefined;
 }
 
 function ScorerBreakdownRow(props: { scorer: EvalScorerResult }): JSX.Element {
   const isHardFailure = () => props.scorer.hardFail && !props.scorer.passed;
+  const scorerCostUsd = () =>
+    isUsableNonNegative(props.scorer.usage?.costUsd) ? props.scorer.usage?.costUsd : undefined;
+  const scorerTokens = () => sumUsageTokens(props.scorer.usage);
 
   return (
     <div
@@ -108,6 +149,13 @@ function ScorerBreakdownRow(props: { scorer: EvalScorerResult }): JSX.Element {
             <Badge variant="outline" class="font-mono tabular-nums">
               {`Agreement ${Math.round(props.scorer.panelAgreement! * 100)}%`}
             </Badge>
+          </Show>
+          <Show when={scorerCostUsd() !== undefined || scorerTokens() !== undefined}>
+            <CostBadge
+              {...(scorerCostUsd() !== undefined ? { costUsd: scorerCostUsd() } : {})}
+              {...(scorerTokens() !== undefined ? { tokens: scorerTokens() } : {})}
+              {...(props.scorer.usage?.costIncomplete ? { costIncomplete: true } : {})}
+            />
           </Show>
           <span class="whitespace-nowrap font-mono text-xs text-muted-foreground tabular-nums">
             {formatLatency(props.scorer.latencyMs)}
@@ -176,6 +224,10 @@ function ScorerBreakdownRow(props: { scorer: EvalScorerResult }): JSX.Element {
 /**
  * Detailed inspector panel displaying an Eval Case's input, target output, expected reference, scorer breakdown, and Human Review form.
  *
+ * Uses `computeCaseUsage` and {@link CostBadge} to guard token counts and estimated costs against
+ * non-finite or negative payloads, preserve valid `$0.00` and `0 tok` measurements, distinguish
+ * target and judge spend when Eval Scorers report usage, and mark partial pricing coverage.
+ *
  * @example
  * ```tsx
  * import type { EvalCase, EvalCaseResult, EvalClient } from "@pelen/kit/eval";
@@ -221,17 +273,14 @@ export function EvalCaseInspector(props: EvalCaseInspectorProps): JSX.Element {
   });
   const failedScorers = createMemo(() => sortedScorers().filter((s) => !s.passed));
   const passedCount = createMemo(() => sortedScorers().length - failedScorers().length);
-  const tokenCount = createMemo<number | undefined>(() => {
-    const out = props.result?.output;
-    if (!out || (out.inputTokens === undefined && out.outputTokens === undefined)) return undefined;
-    return (out.inputTokens ?? 0) + (out.outputTokens ?? 0);
-  });
-  const costLabel = createMemo<string | undefined>(() => {
-    const cost = props.result?.output?.costUsd;
-    if (cost === undefined || !Number.isFinite(cost)) return undefined;
-    if (cost <= 0 && tokenCount() !== undefined) return undefined;
-    return formatCostUsd(cost);
-  });
+  const caseUsage = createMemo(() => (props.result ? computeCaseUsage(props.result) : {}));
+  const combinedUsage = createMemo(() => caseUsage().combinedUsage);
+  const combinedTokens = createMemo(() => sumUsageTokens(combinedUsage()));
+  const usageBreakdown = createMemo(() =>
+    caseUsage().scorerUsage
+      ? formatCaseUsageBreakdown(caseUsage().targetUsage, caseUsage().scorerUsage)
+      : undefined,
+  );
 
   return (
     <Show
@@ -291,17 +340,24 @@ export function EvalCaseInspector(props: EvalCaseInspectorProps): JSX.Element {
                 </>
               )}
             </Show>
-            <Show when={costLabel()}>
-              {(cost) => (
-                <Badge variant="outline" class="font-mono tabular-nums">
-                  {cost()}
-                </Badge>
+            <Show when={combinedUsage()}>
+              {(usage) => (
+                <CostBadge
+                  {...(usage().costUsd !== undefined ? { costUsd: usage().costUsd } : {})}
+                  {...(combinedTokens() !== undefined ? { tokens: combinedTokens() } : {})}
+                  {...(usage().costIncomplete ? { costIncomplete: true } : {})}
+                />
               )}
             </Show>
-            <Show when={tokenCount() !== undefined}>
-              <Badge variant="outline" class="whitespace-nowrap font-mono tabular-nums">
-                {`${tokenCount()!.toLocaleString("en-US")} tok`}
-              </Badge>
+            <Show when={usageBreakdown()}>
+              {(breakdown) => (
+                <Badge
+                  variant="outline"
+                  class="whitespace-nowrap font-mono text-[11px] text-muted-foreground tabular-nums"
+                >
+                  {breakdown()}
+                </Badge>
+              )}
             </Show>
             <For each={failedScorers().slice(0, 3)}>
               {(scorer) => (
@@ -518,10 +574,16 @@ export function EvalCaseInspector(props: EvalCaseInspectorProps): JSX.Element {
                         {`Max latency: ${formatLatency(expected().maxLatencyMs)}`}
                       </Badge>
                     </Show>
-                    <Show when={formatCostUsd(expected().maxCostUsd)}>
-                      {(cost) => (
+                    <Show
+                      when={
+                        isUsableNonNegative(expected().maxCostUsd)
+                          ? expected().maxCostUsd
+                          : undefined
+                      }
+                    >
+                      {(maxCost) => (
                         <Badge variant="outline" class="font-mono tabular-nums">
-                          {`Max cost: ${cost()}`}
+                          {`Max cost: ${formatCostUsd(maxCost())}`}
                         </Badge>
                       )}
                     </Show>

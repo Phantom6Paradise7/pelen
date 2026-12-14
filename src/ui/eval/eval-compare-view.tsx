@@ -13,6 +13,7 @@ import type {
   EvalCaseResult,
   EvalTargetOutput,
 } from "../../eval/index.js";
+import { formatCostUsd } from "../ai/format-usage.js";
 import { cn } from "../cn.js";
 import { BarChart, type BarChartItem, type BarChartSeries } from "../data/bar-chart.js";
 import { CompareBar, DiffView, type DiffViewMode } from "../data/diff-view.js";
@@ -46,14 +47,6 @@ const SCORER_COMPARE_SERIES: readonly BarChartSeries[] = [
   { key: "baseline", label: "Baseline", color: "var(--chart-0)" },
   { key: "candidate", label: "Candidate", color: "var(--chart-1)" },
 ];
-
-function formatUsdDelta(delta: number): string {
-  if (!Number.isFinite(delta) || delta === 0) return "$0.000";
-  const sign = delta > 0 ? "+" : "-";
-  const abs = Math.abs(delta);
-  if (abs < 0.001) return `${sign}$${abs.toFixed(4)}`;
-  return `${sign}$${abs.toFixed(3)}`;
-}
 
 function formatScoreDelta(delta: number): string {
   if (!Number.isFinite(delta) || delta === 0) return "0.00";
@@ -97,8 +90,10 @@ function extractDiffPayload(output: EvalTargetOutput | undefined, error?: string
  * Side-by-side Eval Baseline vs. candidate comparison with KPI CompareBars, grouped scorer BarChart, and inline DiffView.
  *
  * @remarks
- * Changing either run selection calls {@link EvalLabController.compareSelectedRuns}. Per-case output diffs need
- * case results: pass `baselineResults` and `candidateResults`, or a `loadRunResults` loader that fetches them.
+ * Changing either run selection calls {@link EvalLabController.compareSelectedRuns}. Total Cost
+ * deltas use {@link formatCostUsd} with `{ signed: true }` while preserving historical target-cost
+ * comparison semantics. Per-case output diffs need case results: pass `baselineResults` and
+ * `candidateResults`, or a `loadRunResults` loader that fetches them.
  * @example
  * ```tsx
  * import { onMount } from "solid-js";
@@ -418,7 +413,7 @@ export function EvalCompareView(props: EvalCompareViewProps): JSX.Element {
                   delta={comp().costUsdDelta}
                   maxAbsDelta={Math.max(0.01, Math.abs(comp().costUsdDelta))}
                   invertTone
-                  formatDelta={formatUsdDelta}
+                  formatDelta={(delta) => formatCostUsd(delta, { signed: true })}
                 />
               </CardContent>
             </Card>

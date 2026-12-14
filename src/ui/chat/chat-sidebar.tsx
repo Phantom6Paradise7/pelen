@@ -127,9 +127,11 @@ const DefaultLink: ShellLink = (props) => <a {...props} />;
  * Renders the Chat Sidebar as a right-docked, horizontally resizable `<aside>`.
  *
  * Descendant chat surfaces inherit its {@link ChatRendererProps}, including the
- * action handler. The left-edge separator resizes by pointer drag or arrow keys
- * (Shift for larger steps, Home/End for the bounds, double-click to reset) and
- * the sidebar saves the chosen width when `localStorage` is writable.
+ * action handler and opt-in `showUsage` (default `false`), without duplicating the
+ * compact session usage summary rendered by a nested {@link ChatPanel}. The left-edge
+ * separator resizes by pointer drag or arrow keys (Shift for larger steps, Home/End
+ * for the bounds, double-click to reset) and the sidebar saves the chosen width when
+ * `localStorage` is writable.
  *
  * @remarks Browser-oriented: reads `window.innerWidth` and `localStorage` when available and
  * falls back to a 1280px viewport and an unpersisted width when they are missing or blocked.
