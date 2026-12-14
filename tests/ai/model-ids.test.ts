@@ -7,7 +7,7 @@ import { listKnownModels } from "../../src/ai/models.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const consumer = resolve(repoRoot, ".model-ids-check/consumer.ts");
-type Provider = "openai" | "anthropic" | "opencode-go";
+type Provider = "openai" | "anthropic" | "opencode-go" | "gemini";
 
 let text = "";
 let version = 0;
@@ -77,7 +77,9 @@ describe("ModelId editor completion (built dist types)", { timeout: 30_000 }, ()
     ["openai", 'import { openai } from "@pelen/kit/ai";\nopenai({ defaultModel: "|" });\n'],
     ["anthropic", 'import { anthropic } from "@pelen/kit/ai";\nanthropic({ defaultModel: "|" });\n'],
     ["opencode-go", 'import { opencodeGo } from "@pelen/kit/ai";\nopencodeGo({ defaultModel: "|" });\n'],
+    ["gemini", 'import { gemini } from "@pelen/kit/ai";\ngemini({ defaultModel: "|" });\n'],
     ["openai", 'import { createRouter } from "@pelen/kit";\ncreateRouter({ providers: [{ kind: "openai", defaultModel: "|" }] });\n'],
+    ["gemini", 'import { createRouter } from "@pelen/kit";\ncreateRouter({ providers: [{ kind: "gemini", defaultModel: "|" }] });\n'],
   ] as const)("completes only current %s IDs", (provider, source) => {
     const names = completionsAt(source);
     expect(names).toEqual(current(provider));
@@ -101,15 +103,42 @@ describe("ModelId editor completion (built dist types)", { timeout: 30_000 }, ()
   it("still compiles deprecated, retired and arbitrary IDs", () => {
     setSource(
       [
-        'import { anthropic, openai } from "@pelen/kit/ai";',
+        'import { anthropic, gemini, openai } from "@pelen/kit/ai";',
         'openai({ defaultModel: "gpt-4o-mini" });',
         'openai({ defaultModel: "my-finetune" });',
         'anthropic({ defaultModel: "claude-sonnet-4-5" });',
+        'gemini({ defaultModel: "gemini-4-argon" });',
+        'gemini({ defaultModel: "gemini-2.5-pro" });',
+        'gemini({ defaultModel: "my-private-gemini" });',
         "",
       ].join("\n"),
     );
     const diagnostics = [...service.getSyntacticDiagnostics(consumer), ...service.getSemanticDiagnostics(consumer)];
     expect(diagnostics.map((d) => ts.flattenDiagnosticMessageText(d.messageText, " "))).toEqual([]);
+  });
+
+  it("suggests exactly the four current Gemini IDs and hides deprecated ones", () => {
+    const names = completionsAt('import { gemini } from "@pelen/kit/ai";\ngemini({ defaultModel: "|" });\n');
+    expect(names).toEqual([
+      "gemini-3.5-flash",
+      "gemini-3.8-flash",
+      "gemini-4-carbon",
+      "gemini-4-hydrogen",
+    ]);
+    for (const old of ["gemini-4-argon", "gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"]) {
+      expect(names).not.toContain(old);
+    }
+  });
+
+  it("keeps Gemini @deprecated tags and the open string branch in the emitted declarations", () => {
+    const dts = readFileSync(resolve(repoRoot, "dist/ai/models.d.ts"), "utf8");
+    expect(dts).toContain("@deprecated Use `gemini-4-carbon`.");
+    expect(dts).toContain("@deprecated Use `gemini-4-hydrogen`.");
+    expect(dts).toContain("@deprecated Use `gemini-3.8-flash`.");
+    expect(dts).toContain('readonly "gemini-4-argon": KnownModelEntry<"deprecated">;');
+    // `gemini-4-argon` intentionally carries no retiresOn date in its lifecycle metadata.
+    expect(dts).not.toContain("@deprecated Use `gemini-4-carbon`. Retires");
+    expect(dts).toMatch(/CurrentModelId<P> \| \(string & \{\}\)/);
   });
 
   it("keeps @deprecated tags and the open string branch in the emitted declarations", () => {
