@@ -243,6 +243,15 @@ export {
   type ProviderStatusListProps,
 } from "./ai/provider-status-list.js";
 export { AiSettingsPanel, type AiSettingsPanelProps } from "./ai/ai-settings-panel.js";
+export { formatCostUsd, formatTokenCount } from "./ai/format-usage.js";
+export { CostBadge, type CostBadgeProps } from "./ai/cost-badge.js";
+export {
+  createUsageCost,
+  type CreateUsageCostOptions,
+  type UsageCostController,
+  type UsageCostRange,
+} from "./ai/create-usage-cost.js";
+export { UsageCostPanel, type UsageCostPanelProps } from "./ai/usage-cost-panel.js";
 export { CodeBlock, type CodeBlockProps } from "./code/code-block.js";
 export { AudioPlayer, type AudioPlayerProps } from "./media/audio-player.js";
 export { VideoPlayer, type VideoPlayerProps } from "./media/video-player.js";

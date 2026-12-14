@@ -38,6 +38,7 @@ describe("Pelen API Context", () => {
       chat: "/api/chat",
       sessions: "/api/chat/sessions",
       aiSettings: "/api/ai/settings",
+      usage: "/api/ai/usage",
       snapshot: "/api/system",
       stream: "/api/system/stream",
       eval: "/api/eval",

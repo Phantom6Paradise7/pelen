@@ -5,6 +5,7 @@ import { IconRefresh } from "../icons.js";
 import { Badge } from "../primitives/badge.js";
 import { Button } from "../primitives/button.js";
 import { Spinner } from "../primitives/spinner.js";
+import { formatCostUsd, formatTokenCount } from "./format-usage.js";
 
 /** Props for {@link ProviderStatusList}. */
 export interface ProviderStatusListProps {
@@ -44,20 +45,6 @@ export function formatCooldownTime(iso: string): string {
   }).format(date);
 }
 
-function formatUsd(amount: number): string {
-  return `$${amount.toFixed(2)}`;
-}
-
-function formatCompactCount(count: number): string {
-  if (count >= 1_000_000) {
-    return `${(count / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
-  }
-  if (count >= 1_000) {
-    return `${(count / 1_000).toFixed(1).replace(/\.0$/, "")}k`;
-  }
-  return String(Math.round(count));
-}
-
 function formatCredits(credits: number): string {
   const formatted = Number.isInteger(credits) ? String(credits) : credits.toFixed(2);
   return `${formatted} ${credits === 1 ? "credit" : "credits"}`;
@@ -75,17 +62,17 @@ function buildRateLimitChips(limits: AiProviderRateLimits): string[] {
   if (limits.remainingTokens !== undefined) {
     if (limits.limitTokens !== undefined) {
       chips.push(
-        `${formatCompactCount(limits.remainingTokens)}/${formatCompactCount(limits.limitTokens)} tok`,
+        `${formatTokenCount(limits.remainingTokens)}/${formatTokenCount(limits.limitTokens)} tok`,
       );
     } else {
-      chips.push(`${formatCompactCount(limits.remainingTokens)} tok left`);
+      chips.push(`${formatTokenCount(limits.remainingTokens)} tok left`);
     }
   }
   if (limits.remainingCredits !== undefined) {
     chips.push(formatCredits(limits.remainingCredits));
   }
   if (limits.balanceUsd !== undefined) {
-    chips.push(`Balance ${formatUsd(limits.balanceUsd)}`);
+    chips.push(`Balance ${formatCostUsd(limits.balanceUsd)}`);
   }
   return chips;
 }
@@ -241,8 +228,8 @@ export function ProviderStatusList(props: ProviderStatusListProps): JSX.Element 
                                 )}
                               >
                                 {hasConfiguredCap(usage())
-                                  ? `${formatUsd(usage().estimatedCostUsd)} / ${formatUsd(usage().capUsd!)}`
-                                  : formatUsd(usage().estimatedCostUsd)}
+                                  ? `${formatCostUsd(usage().estimatedCostUsd)} / ${formatCostUsd(usage().capUsd!)}`
+                                  : formatCostUsd(usage().estimatedCostUsd)}
                               </span>
                               <Show when={progress().exceeded}>
                                 <Badge variant="destructive">cap exceeded</Badge>

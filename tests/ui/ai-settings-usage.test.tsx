@@ -286,7 +286,7 @@ describe("ProviderStatusList usage, budget progress, rate limits, and cooldown b
     expect(items).toHaveLength(3);
 
     const spentRow = items[0]!;
-    expect(within(spentRow).getByText("$0.42 / $0.00")).toBeInTheDocument();
+    expect(within(spentRow).getByText("$0.420 / $0.00")).toBeInTheDocument();
     expect(within(spentRow).getByText("cap exceeded")).toBeInTheDocument();
     expect(within(spentRow).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100");
 

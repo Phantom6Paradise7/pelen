@@ -1,5 +1,10 @@
 import { createContext, useContext, type JSX } from "solid-js";
-import { chatEndpoints, type ChatEndpoints } from "../../chat/index.js";
+import {
+  chatEndpoints,
+  usageEndpoints,
+  type ChatEndpoints,
+  type UsageEndpoints,
+} from "../../chat/index.js";
 import { evalEndpoints } from "../../eval/index.js";
 import { systemEndpoints, type SystemEndpoints } from "../../system/index.js";
 
@@ -25,7 +30,8 @@ export interface PelenApiProviderProps {
 
 /**
  * Supplies the API Base (the Pelen API Context) to {@link createPelenChat},
- * {@link createAiSettings}, {@link AiSettingsPanel} and {@link createSystemTelemetry} below it.
+ * {@link createAiSettings}, {@link AiSettingsPanel}, {@link createUsageCost},
+ * {@link UsageCostPanel} and {@link createSystemTelemetry} below it.
  * Controllers read the context once at creation; the value is not reactive.
  * Explicit controller options (`transport`, `client`, `endpoint`, `apiBase`, ...)
  * always win over the provider.
@@ -67,30 +73,31 @@ export function usePelenApi(): PelenApiContextValue | undefined {
   return useContext(PelenApiContext);
 }
 
-/** Every Endpoint Helper (chat, system and eval) for one API Base. */
-export interface PelenEndpoints extends ChatEndpoints, SystemEndpoints {
+/** Every Endpoint Helper (chat, usage, system and eval) for one API Base. */
+export interface PelenEndpoints extends ChatEndpoints, UsageEndpoints, SystemEndpoints {
   /** Eval root that every eval route hangs off, e.g. `"/api/eval"`. */
   eval: string;
 }
 
 /**
- * Composes the chat, system and eval Endpoint Helpers for one API Base.
+ * Composes the chat, usage, system and eval Endpoint Helpers for one API Base.
  *
  * @param apiBase - API Base path or absolute URL; trailing slashes are ignored
  *   and `""`/`"/"` mean the origin root. Defaults to `"/api"` when omitted.
- * @returns The chat, sessions, AI Settings, system snapshot/stream and eval URLs.
+ * @returns The chat, sessions, AI Settings, usage, system snapshot/stream and eval URLs.
  * @remarks Throws a `TypeError` when `apiBase` contains `?` or `#`.
  * @example
  * ```ts
  * import { pelenEndpoints } from "@pelen/kit/ui";
  *
- * const { chat, stream, eval: evalRoot } = pelenEndpoints("/api");
- * // "/api/chat", "/api/system/stream", "/api/eval"
+ * const { chat, usage, stream, eval: evalRoot } = pelenEndpoints("/api");
+ * // "/api/chat", "/api/ai/usage", "/api/system/stream", "/api/eval"
  * ```
  */
 export function pelenEndpoints(apiBase?: string): PelenEndpoints {
   return {
     ...chatEndpoints(apiBase),
+    ...usageEndpoints(apiBase),
     ...systemEndpoints(apiBase),
     eval: evalEndpoints(apiBase).base,
   };
