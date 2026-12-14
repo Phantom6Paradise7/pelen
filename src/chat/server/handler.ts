@@ -1,5 +1,6 @@
 import type { AgentDefinition } from "../../ai/agents/define-agent.js";
 import type { Route, Router } from "../../ai/types.js";
+import type { UsageAttribution } from "../../ai/usage/types.js";
 import { safeAttachmentUrl } from "../attachment-url.js";
 import {
   CHAT_PROTOCOL_HEADER,
@@ -107,6 +108,14 @@ interface CreateChatHandlerRouterOptions<Ctx = undefined> {
   maxToolSteps?: number;
   /** Returns a Pinned Route for this request, or nothing to use the Router's ladder. */
   route?: (ctx: Ctx) => MaybePromise<Route | null | undefined>;
+  /**
+   * Usage Attribution recorded for every Router call in a turn, or a resolver called once per
+   * turn after the session ID is known.
+   * @default undefined — merges `agent.usageAttribution` with `{ sessionId }` when set, otherwise `{ scope: "chat", sessionId }`.
+   */
+  usageAttribution?:
+    | UsageAttribution
+    | ((ctx: Ctx, info: { sessionId: string }) => MaybePromise<UsageAttribution | undefined>);
   /**
    * Request body and message size limits.
    * @default undefined — bodies are capped at 1_000_000 bytes and messages at 32_000 characters.
@@ -352,6 +361,9 @@ export function createChatHandler<Ctx = undefined>(opts: CreateChatHandlerOption
           ...(opts.onTurnStart !== undefined ? { onTurnStart: opts.onTurnStart } : {}),
           ...(opts.maxToolSteps !== undefined ? { maxToolSteps: opts.maxToolSteps } : {}),
           ...(opts.route !== undefined ? { route: opts.route } : {}),
+          ...(opts.usageAttribution !== undefined
+            ? { usageAttribution: opts.usageAttribution }
+            : {}),
           ...(opts.limits?.maxMessageChars !== undefined
             ? { maxMessageChars: opts.limits.maxMessageChars }
             : {}),

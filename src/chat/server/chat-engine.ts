@@ -1,6 +1,7 @@
 import type { AgentDefinition } from "../../ai/agents/define-agent.js";
 import { runInputGuardrails, type GuardrailVerdict } from "../../ai/agents/guardrails.js";
 import type { Route, RouteLadder, Router } from "../../ai/types.js";
+import type { UsageAttribution } from "../../ai/usage/types.js";
 import { safeAttachmentUrl } from "../attachment-url.js";
 import type {
   ChatEvent,
@@ -9,6 +10,7 @@ import type {
   UiMessage,
 } from "../protocol.js";
 import { initialChatState, reduceChat } from "../reducer.js";
+import { cloneChatRoute, mergeChatUsage } from "../usage-aggregation.js";
 import {
   adaptChatTools,
   resolveAgentRoute,
@@ -136,6 +138,14 @@ export interface CreateChatEngineOptions<Ctx = undefined> {
    */
   resolveRouting?: (ctx: Ctx) => MaybePromise<AiChatRouting>;
   /**
+   * Usage Attribution recorded for every Router call in a turn, or a resolver called once per
+   * turn after the session ID is known.
+   * @default undefined — merges `agent.usageAttribution` with `{ sessionId }` when set, otherwise `{ scope: "chat", sessionId }`.
+   */
+  usageAttribution?:
+    | UsageAttribution
+    | ((ctx: Ctx, info: { sessionId: string }) => MaybePromise<UsageAttribution | undefined>);
+  /**
    * Maximum user message length in characters.
    * @default 32000
    */
@@ -237,6 +247,7 @@ interface ResolvedTurnConfig<Ctx> {
   tools: readonly ChatTool<Ctx>[];
   route: Route | undefined;
   ladder?: RouteLadder;
+  attribution: UsageAttribution;
   keepCount: number;
   reuseLatestUser: boolean;
   lock: ActiveTurnLock;
@@ -633,7 +644,20 @@ export function createChatEngine<Ctx = undefined>(
         if (route === undefined) ladder = routing.ladder;
       }
 
-      return { ctx, chatRequest, sessionId, history, system, tools, route, ladder, lock };
+      const explicitAttribution =
+        opts.usageAttribution !== undefined
+          ? typeof opts.usageAttribution === "function"
+            ? await opts.usageAttribution(ctx, { sessionId })
+            : opts.usageAttribution
+          : undefined;
+      const attribution: UsageAttribution =
+        explicitAttribution !== undefined
+          ? explicitAttribution
+          : opts.agent?.usageAttribution !== undefined
+            ? { ...opts.agent.usageAttribution, sessionId }
+            : { scope: "chat", sessionId };
+
+      return { ctx, chatRequest, sessionId, history, system, tools, route, ladder, attribution, lock };
     } catch (err) {
       lock?.release();
       if (err instanceof ChatEngineError) {
@@ -658,6 +682,7 @@ export function createChatEngine<Ctx = undefined>(
       tools,
       route,
       ladder,
+      attribution,
       keepCount,
       reuseLatestUser,
       lock,
@@ -678,8 +703,27 @@ export function createChatEngine<Ctx = undefined>(
       rows: readonly StoredChatMessage[],
     ): readonly StoredChatMessage[] {
       accepting = false;
+      const completedUsage =
+        terminal.type === "done" ? mergeChatUsage(undefined, terminal.usage) : undefined;
+      const completedRoute =
+        terminal.type === "done" ? cloneChatRoute(terminal.route) : undefined;
+      const accounting = {
+        ...(completedUsage !== undefined ? { usage: completedUsage } : {}),
+        ...(completedRoute !== undefined ? { route: completedRoute } : {}),
+      };
+      const hasAccounting = completedUsage !== undefined || completedRoute !== undefined;
+
       if (!sawCustom) {
-        return rows;
+        if (!hasAccounting) {
+          return rows;
+        }
+        const firstAssistant = rows.findIndex((row) => row.role === "assistant");
+        if (firstAssistant === -1) {
+          return rows;
+        }
+        const persisted = [...rows];
+        persisted[firstAssistant] = { ...rows[firstAssistant]!, ...accounting };
+        return persisted;
       }
 
       const assistant = reduceChat(projection, terminal).messages[0]!;
@@ -694,11 +738,17 @@ export function createChatEngine<Ctx = undefined>(
             content: "",
             createdAt: now(),
             displayParts,
+            ...accounting,
           },
         ];
       }
       const persisted = [...rows];
-      persisted[firstAssistant] = { ...rows[firstAssistant]!, id: assistant.id, displayParts };
+      persisted[firstAssistant] = {
+        ...rows[firstAssistant]!,
+        id: assistant.id,
+        displayParts,
+        ...accounting,
+      };
       return persisted;
     }
 
@@ -815,6 +865,7 @@ export function createChatEngine<Ctx = undefined>(
             : {}),
           ...(route !== undefined ? { route } : {}),
           ...(ladder !== undefined ? { ladder } : {}),
+          attribution,
           maxToolSteps,
           signal: turnSignal,
           emit: emitLoopEvent,

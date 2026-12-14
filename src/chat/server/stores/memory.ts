@@ -1,4 +1,5 @@
 import type { ChatSessionSummary } from "../../protocol.js";
+import { aggregateMessagesUsage } from "../../usage-aggregation.js";
 import { ChatSessionNotFoundError, type ChatSessionStore, type StoredChatMessage } from "../types.js";
 
 /**
@@ -208,11 +209,13 @@ export function memorySessionStore<Ctx = undefined>(
       }
       const summaries: ChatSessionSummary[] = [];
       for (const [id, session] of sessions) {
+        const usage = aggregateMessagesUsage(session.messages);
         summaries.push({
           id,
           title: session.title ?? title(session.messages),
           messageCount: session.messages.length,
           updatedAt: session.updatedAt,
+          ...(usage !== undefined ? { usage } : {}),
         });
       }
       return summaries.reverse();

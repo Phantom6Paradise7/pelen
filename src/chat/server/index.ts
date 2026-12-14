@@ -61,4 +61,16 @@ export {
   type AiLadderWriteResult,
   type StoredAiLadder,
 } from "./ladder-store.js";
+export {
+  createUsageService,
+  UsageServiceError,
+  type CreateUsageServiceOptions,
+  type UsageService,
+  type UsageServiceErrorCode,
+} from "./usage-service.js";
+export {
+  createUsageHandler,
+  type CreateUsageHandlerOptions,
+  type UsageHandler,
+} from "./usage-handler.js";
 export { memorySessionStore, type MemorySessionStoreOptions } from "./stores/memory.js";

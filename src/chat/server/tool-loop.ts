@@ -6,6 +6,7 @@ import {
 } from "../../ai/agents/guardrails.js";
 import { isToolMediaResult } from "../../ai/tools/define-tool.js";
 import type { Route, RouteLadder, Router } from "../../ai/types.js";
+import type { UsageAttribution } from "../../ai/usage/types.js";
 import type {
   ChatEvent,
   ChatFinishReason,
@@ -13,6 +14,7 @@ import type {
   ChatUsage,
   MediaPart,
 } from "../protocol.js";
+import { mergeChatUsage } from "../usage-aggregation.js";
 import { createOutputStreamPipeline, sanitizeToolMediaParts } from "./agent-adapter.js";
 import { createCustomPartEmitter } from "./custom-emitter.js";
 import { isToolCustomResult, toolCustomResult } from "./custom-result.js";
@@ -69,6 +71,11 @@ export interface RunToolLoopOptions<Ctx> {
    * @default undefined — automatic routing uses the deployment Ladder.
    */
   ladder?: RouteLadder;
+  /**
+   * Usage Attribution forwarded to every Router model call in the loop.
+   * @default undefined — completions are recorded without Usage Attribution.
+   */
+  attribution?: UsageAttribution;
   /**
    * Maximum tool-execution rounds before stopping with `finishReason: "tool_limit"`; must be a
    * non-negative integer.
@@ -169,17 +176,7 @@ function stringify(value: unknown): string {
 }
 
 function addUsage(total: ChatUsage | undefined, next: ChatUsage | undefined): ChatUsage | undefined {
-  if (next === undefined) {
-    return total;
-  }
-  const sum: ChatUsage = { ...total };
-  for (const key of ["inputTokens", "outputTokens", "totalTokens"] as const) {
-    const value = next[key];
-    if (value !== undefined) {
-      sum[key] = (sum[key] ?? 0) + value;
-    }
-  }
-  return sum;
+  return mergeChatUsage(total, next);
 }
 
 function finishReasonOf(turn: ChatModelTurn): ChatFinishReason {
@@ -357,6 +354,7 @@ export async function runToolLoopInternal<Ctx>(
           tools,
           ...(o.route !== undefined ? { route: o.route } : {}),
           ...(o.ladder !== undefined ? { ladder: o.ladder } : {}),
+          ...(o.attribution !== undefined ? { attribution: o.attribution } : {}),
           signal: o.signal,
           onText: (chunk) => {
             if (chunk.length > 0) {
