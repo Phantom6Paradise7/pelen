@@ -25,7 +25,7 @@ npm install @pelen/kit
 
 ## Features
 
-- **LLM router.** Route across OpenAI, Anthropic, and OpenCode Go with quota-aware fallbacks, usage ledgers, tools, and agents.
+- **LLM router.** Route across OpenAI, Anthropic, Google Gemini (`gemini()`), and OpenCode Go with quota-aware fallbacks, usage ledgers, tools, and agents.
 - **Streaming chat.** Use an SSE protocol and Fetch handlers with a composable assistant, server-side sessions, and custom tool cards.
 - **SolidJS UI and themes.** Build with accessible primitives, an app shell, chat and AI settings panels, 18 CSS palettes, and Tailwind v4 integration.
 - **Evaluation and telemetry.** Score multimodal datasets, compare baselines, and stream CPU, memory, and GPU metrics.
@@ -131,7 +131,7 @@ The child component reads the provider’s API Base when it creates the controll
 Compose providers with a fallback Ladder and expose a Fetch-standard streaming chat endpoint:
 
 ```ts
-import { anthropic, openai, opencodeGo, pelen } from "@pelen/kit/ai";
+import { anthropic, gemini, openai, opencodeGo, pelen } from "@pelen/kit/ai";
 import { fileCooldownStore, openCodeAuthFile } from "@pelen/kit/ai/fs";
 import {
   createChatHandler,
@@ -146,7 +146,8 @@ const router = pelen()
   .use(opencodeGo({ defaultModel: "gpt-6-luna", credentialSource: openCodeAuthFile() }))
   .use(openai({ defaultModel: "gpt-6.2-sol" }))
   .use(anthropic({ defaultModel: "claude-sonnet-5-5" }))
-  .fallback("opencode-go", "openai", "anthropic")
+  .use(gemini({ defaultModel: "gemini-4-hydrogen" }))
+  .fallback("opencode-go", "openai", "anthropic", "gemini")
   .cooldowns(fileCooldownStore())
   .timeout(30_000)
   .build();

@@ -18,7 +18,7 @@ const completion = await router.complete({
 });
 ```
 
-Credentials are read from the server environment (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, and the OpenCode Go variables). Build one router and share it across requests so cooldown state stays consistent.
+Credentials are read from the server environment (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` / `GOOGLE_API_KEY`, and the OpenCode Go variables). Build one router and share it across requests so cooldown state stays consistent.
 
 ## Environment
 
@@ -71,6 +71,7 @@ When a pinned request finds no key, it fails with an `auth` `PelenError` whose `
 | --- | --- |
 | `openai({ defaultModel })` | OpenAI |
 | `anthropic({ defaultModel })` | Anthropic Messages API |
+| `gemini({ defaultModel })` | Google Gemini Developer API (`google-gemini` protocol) |
 | `opencodeGo({ defaultModel })` | OpenCode Go |
 | `lmstudio({ defaultModel })` | Local LM Studio server |
 | `openaiCompatible({ id, baseURL, defaultModel })` | Any OpenAI-compatible server (vLLM, Ollama, …) |
@@ -78,11 +79,42 @@ When a pinned request finds no key, it fails with an `auth` `PelenError` whose `
 
 Restrict user-selectable models with each provider's `allow` list. A request for a blocked model throws `ModelNotAllowedError`.
 
+## Google Gemini
+
+`gemini()` connects directly to the Gemini Developer API (`v1beta`, `DEFAULT_GEMINI_BASE_URL`) over the native `"google-gemini"` protocol using Web-standard `fetch` — no extra SDK dependency is required. Its default provider ID is `"gemini"`, and you can pass a custom `id` to register multiple Gemini endpoints.
+
+```ts
+import { DEFAULT_GEMINI_BASE_URL, gemini, pelen } from "@pelen/kit/ai";
+
+const router = pelen()
+  .use(
+    gemini({
+      defaultModel: "gemini-4-hydrogen",
+      allow: ["gemini-*"],
+      baseURL: DEFAULT_GEMINI_BASE_URL,
+    }),
+  )
+  .build();
+
+const reply = await router.complete({
+  messages: [{ role: "user", content: "Summarize this diff." }],
+});
+```
+
+- **Authentication and credentials:** Requests authenticate exclusively with the `x-goog-api-key` header (never URL query parameters); `x-goog-api-key` is reserved and stripped from custom headers so keys never leak across fallback providers. Credentials resolve in order: explicit `apiKey` -> `GEMINI_API_KEY` -> `GOOGLE_API_KEY` -> lazy `credentialSource`. A provider's own `env` overrides `RouterConfig.env` (even an empty `{}` blocks fallback to the runtime environment). Unconfigured providers are skipped during automatic ladder routing, while a pinned request without a key fails with an `auth` `PelenError`.
+- **Multimodal inputs:** Base64 images and files map to `inlineData`, and URL images and files map to `fileData` (`fileUri`) without transport-side downloading. PDF, audio, and video inputs travel through `{ type: "file", source, mediaType }` with their MIME type.
+- **Tools and replay:** `tools` map to native `functionDeclarations` using `parametersJsonSchema`, and `toolChoice` maps to `functionCallingConfig` (`AUTO`, `NONE`, `ANY` / `allowedFunctionNames`). Gemini thought signatures (`ToolCall.providerMetadata?.gemini?.thoughtSignature`) are preserved server-side for in-turn tool-call replay.
+- **Structured output:** `responseFormat` supports native `responseJsonSchema` (`type: "json_schema"`) and `application/json` (`type: "json_object"`). `router.completeObject()` automatically falls back from `json_schema` to `json_object` to prompt-guided extraction when a model rejects a native mode.
+- **Reasoning and usage:** `reasoning: "preserve"` (default) surfaces Gemini thought parts on `Completion.reasoning` and `reasoning-delta` stream events, while `reasoning: "strip"` removes reasoning parts and inline `<think>` blocks. Because Gemini bills thinking tokens at the output rate, `usage.outputTokens` includes `thoughtsTokenCount` (also reported separately on `usage.reasoningTokens`).
+- **Model discovery:** `router.listModels({ refresh: true })` and `router.ladderSettings.listProviderModels("gemini")` paginate `/models` and keep entries supporting `generateContent`. On the default `DEFAULT_GEMINI_BASE_URL` endpoint, catalog fallback includes `KNOWN_MODELS.gemini` (`gemini-4-carbon`, `gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3.5-flash`); custom proxy `baseURL`s never inherit Google's static model list.
+- **Pricing:** `DEFAULT_MODEL_PRICING` includes standard paid-tier baseline rates for Gemini models. Pass `RouterConfig.pricing` (or `.pricing(...)`) to override rates for long-context, batch, or negotiated tiers.
+- **Scope:** `gemini()` targets the Gemini Developer API (`v1beta`). Vertex AI authentication and Gemini Files API upload management are out of scope.
+
 ## Model IDs
 
-`@pelen/kit/ai` ships **Known Models**: `KNOWN_MODELS`, a static lifecycle table for the OpenAI, Anthropic and OpenCode Go model IDs pelen documents. Every entry is `current`, `deprecated` (still served, with a `replacement` and possibly a `retiresOn` date) or `retired`.
+`@pelen/kit/ai` ships **Known Models**: `KNOWN_MODELS`, a static lifecycle table for the OpenAI, Anthropic, Google Gemini and OpenCode Go model IDs pelen documents. Every entry is `current`, `deprecated` (still served, with a `replacement` and possibly a `retiresOn` date) or `retired`.
 
-`openai()`, `anthropic()` and `opencodeGo()` type `defaultModel` as `ModelId<"openai">`, `ModelId<"anthropic">` and `ModelId<"opencode-go">`; `router.complete({ model })` and judge routes accept `ModelId`. Editors autocomplete only `CurrentModelId` values, but any string still compiles, so fine-tunes, self-hosted and brand-new IDs keep working. `openaiCompatible()` and `custom()` stay plain `string`.
+`openai()`, `anthropic()`, `gemini()` and `opencodeGo()` type `defaultModel` as `ModelId<"openai">`, `ModelId<"anthropic">`, `ModelId<"gemini">` and `ModelId<"opencode-go">`; `router.complete({ model })` and judge routes accept `ModelId`. Editors autocomplete only `CurrentModelId` values, but any string still compiles, so fine-tunes, self-hosted and brand-new IDs keep working. `openaiCompatible()` and `custom()` stay plain `string`.
 
 ```ts
 import { findKnownModels, getKnownModel, isCurrentModelId, KNOWN_MODEL_PATTERNS, listKnownModels, openai } from "@pelen/kit/ai";

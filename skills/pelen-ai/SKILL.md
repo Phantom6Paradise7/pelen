@@ -5,7 +5,7 @@ description: Use when routing LLM calls across providers with quota cooldowns, u
 
 # @pelen/kit/ai
 
-`@pelen/kit/ai` (also re-exported from the root `@pelen/kit` Entry Point) is a quota-aware LLM router supporting OpenAI, Anthropic, OpenCode Go, LM Studio, OpenAI-compatible servers, and custom transports with automatic fallback, retries, cooldown persistence, usage/budget ledgers, rate-limit header parsing, typed tools, Markdown prompt templates, guardrails, and declarative agents.
+`@pelen/kit/ai` (also re-exported from the root `@pelen/kit` Entry Point) is a quota-aware LLM router supporting OpenAI, Anthropic, Google Gemini, OpenCode Go, LM Studio, OpenAI-compatible servers, and custom transports with automatic fallback, retries, cooldown persistence, usage/budget ledgers, rate-limit header parsing, typed tools, Markdown prompt templates, guardrails, and declarative agents.
 
 ## When to use
 
@@ -30,6 +30,7 @@ Fluent builder (`pelen()`) or declarative config (`createRouter()`):
 import {
   PelenError,
   anthropic,
+  gemini,
   lmstudio,
   memoryCooldownStore,
   memoryUsageLedger,
@@ -53,13 +54,13 @@ const router = pelen()
   .use(opencodeGo({ defaultModel: "glm-5.4", credentialSource: openCodeAuthFile() }))
   .use(openai({ defaultModel: "gpt-6-luna" }))
   .use(anthropic({ defaultModel: "claude-sonnet-5-5" }))
+  .use(gemini({ defaultModel: "gemini-4-hydrogen" }))
   .use(lmstudio({ defaultModel: "local-model" }))
   .use(openaiCompatible({ id: "vllm", baseURL: "http://127.0.0.1:8000/v1", defaultModel: "qwen" }))
-  .fallback("opencode-go", "openai", "anthropic", "lmstudio")
+  .fallback("opencode-go", "openai", "anthropic", "gemini", "lmstudio")
   .cooldowns(fileCooldownStore())
   .usage(ledger)
-  // Default pricing only covers older models. Supply your contracted rates (USD per million
-  // tokens) so the ledger estimates real spend and the enforce caps can block.
+  // Override DEFAULT_MODEL_PRICING with contracted USD/1M-token rates for budget enforcement.
   .pricing({
     "glm-5.4": { inputPerMillionUsd: 0.6, outputPerMillionUsd: 2.2 },
     "gpt-6-luna": { inputPerMillionUsd: 0.4, outputPerMillionUsd: 1.6 },
@@ -93,9 +94,7 @@ const structured = await router.completeObject({
     name: "status_check",
     jsonSchema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
     validate: (v: unknown): { ok: boolean } => {
-      if (typeof v !== "object" || v === null || typeof (v as { ok?: unknown }).ok !== "boolean") {
-        throw new Error("Expected { ok: boolean }");
-      }
+      if (typeof v !== "object" || v === null || typeof (v as { ok?: unknown }).ok !== "boolean") throw new Error("Expected { ok: boolean }");
       return { ok: (v as { ok: boolean }).ok };
     },
   },
@@ -178,14 +177,15 @@ Cooldown & usage persistence:
 - `memoryUsageLedger()` / custom `UsageLedger` (`record`, `summary`) + `BudgetPolicy` (`providerCapsUsd`, `totalCapUsd`, `mode: "warn" | "enforce"`) + `DEFAULT_MODEL_PRICING`, `estimateUsageCostUsd`, `evaluateProviderBudget`.
 - Error classes: `PelenError` (`.code`, `.route`, `.status`, `.retryAfterMs`, `.hint`, `.toJSON()`; `hint` names the checked key sources, never values), `ModelNotAllowedError`, `RoutesExhaustedError`.
 - Helper exports: `isDefinedTool`, `isToolMediaResult`, `runInputGuardrails`, `runOutputGuardrails`, `runToolGuardrails`; `loadPromptFile`/`loadPromptDir` live in `@pelen/kit/ai/fs`.
-- Route Ladders & discovery: pass a per-request `RouteLadder` via `RequestOptions.ladder` (works on `complete`, `stream`, `completeObject`) or inspect its order via `StatusOptions.ladder`. Use `router.ladderSettings.validateLadder(ladder)` to enforce deployment provider/allowlist boundaries and `router.ladderSettings.listProviderModels(provider, { refresh?, signal? })` to discover Eligible Models (server-side cached per provider/credential hash, coalesced, with non-fatal `issues`: `"unconfigured" | "unsupported" | "unauthorized" | "rate_limited" | "timeout" | "unavailable"` and graceful fallback to stale cache or deployment Catalog without mutating generation cooldowns).
+- Route Ladders & discovery: pass `RequestOptions.ladder` (`complete`/`stream`/`completeObject`) or `StatusOptions.ladder`. Use `router.ladderSettings.validateLadder(ladder)` for allowlist checks and `router.ladderSettings.listProviderModels(provider, { refresh?, signal? })` for cached, coalesced Eligible Models with non-fatal `issues` (`"unconfigured" | "unsupported" | "unauthorized" | "rate_limited" | "timeout" | "unavailable"`) and stale/Catalog fallback without mutating cooldowns.
+- Google Gemini (`gemini()`, default id `"gemini"`, custom `id`, `"google-gemini"` protocol): native Developer API `v1beta` (`DEFAULT_GEMINI_BASE_URL`) with header-only `x-goog-api-key` auth (never query params; reserved/stripped from custom headers). Keys resolve `apiKey` -> `GEMINI_API_KEY` -> `GOOGLE_API_KEY` -> `credentialSource` (provider `env`, including `{}`, overrides `RouterConfig.env`; unconfigured skips on ladders, pinned throws `auth`). Maps base64 to `inlineData` and URLs to `fileData` without downloading (PDF/audio/video via `file` MIME types), tools to `functionDeclarations` (`parametersJsonSchema`) with `toolChoice` and server-side in-turn `thoughtSignature` replay, and structured output via `responseJsonSchema` / `json_object` / prompt fallback. `thoughtsTokenCount` is included in billable `outputTokens` (`reasoning: "preserve" | "strip"`). Live `listModels()` filters `generateContent`, falls back to `KNOWN_MODELS.gemini` only on `DEFAULT_GEMINI_BASE_URL` (isolated on custom proxies). `DEFAULT_MODEL_PRICING` has standard paid-tier rates; override via `RouterConfig.pricing`. Vertex AI and Files API uploads are out of scope.
 - Known Models: `KNOWN_MODELS`, `getKnownModel`, `findKnownModels`, `isCurrentModelId`, `listKnownModels`, `KNOWN_MODEL_PATTERNS`; `ModelId<P>` completes only current IDs while any string compiles.
 
 ## Composition rules
 
 - Supply keys via the runtime environment or an explicit Env Source: keys resolve as `apiKey`, then the Env Source (`pelen({ env, providers })`, `pelen().env(env)` or provider `env`; default `Deno.env`, then `process.env`, then `Bun.env`), then `credentialSource`. An Env Source is a record (`process.env`, Workers bindings), an object with `.get(name)` (`Deno.env`, `Map`) or a function; read one with `readEnv(name, env)`.
 - Add `credentialSource` (a lazy `CredentialSource`, e.g. `openCodeAuthFile()` from `@pelen/kit/ai/fs`) for file-based or rotated keys; `opencodeGo({ authFile })` was removed.
-- For the Cloudflare Workers example and local test coverage, see https://pelen.dev/runtimes. Pass bindings explicitly: create `const cooldowns = memoryCooldownStore()` at module scope and build the router once per `env` (cache it in a module-scope `WeakMap<object, Router>` keyed by `env`) with `pelen({ env, cooldowns, providers })`, never per request inside `fetch` (each request would start with empty cooldowns); never import `@pelen/kit/ai/fs` in edge bundles.
+- Cloudflare Workers (https://pelen.dev/runtimes): create `const cooldowns = memoryCooldownStore()` at module scope and build the router once per `env` (module-scope `WeakMap<object, Router>`) with `pelen({ env, cooldowns, providers })`, never per request; never import `@pelen/kit/ai/fs` in edge bundles.
 - Share one built `Router` instance across requests so cooldowns, usage budgets, and OpenCode Go default sessions stay consistent.
 - Use `defineTool` (or `zodChatTool` from `@pelen/kit/rpc/server`) and `defineAgent` to share tools, Markdown prompts, and guardrails directly with `createChatEngine` / `createChatHandler`.
 - Use `allow` on providers when exposing user-selectable models through `createAiSettingsHandler`.

@@ -13,6 +13,41 @@ const modelIds = { exclude: ["src/ai/models.ts", "docs/adr/**", "tests/**"], tab
 const scan = (files: Record<string, string>, now = new Date("2026-12-10T00:00:00Z")) =>
   findingsOf("model-ids", fixtureContext(files, { now, config: { modelIds } }));
 
+describe("model-ids gate: Google Gemini IDs", () => {
+  it("accepts current Gemini IDs", async () => {
+    expect(
+      await scan({
+        "docs/a.md": md(["Use gemini-4-hydrogen for fast calls and gemini-3.8-flash for long context."]),
+      }),
+    ).toEqual([]);
+  });
+
+  it("flags the deprecated Gemini 4 Argon ID with its replacement", async () => {
+    const out = await scan({ "docs/a.md": md(["Replace gemini-4-argon with the flagship."]) });
+    expect(out.map((f) => [f.code, f.subject, f.line])).toEqual([["MODEL_DEPRECATED", "gemini-4-argon", 1]]);
+    expect(out[0]!.message).toBe("`gemini-4-argon` is a deprecated gemini model in KNOWN_MODELS.");
+    expect(out[0]!.fix).toContain("`gemini-4-carbon`");
+  });
+
+  it("flags unknown Gemini-shaped IDs", async () => {
+    const out = await scan({ "docs/a.md": md(["Try gemini-99-unknown here."]) });
+    expect(out.map((f) => [f.code, f.subject, f.line, f.column])).toEqual([["MODEL_UNKNOWN", "gemini-99-unknown", 1, 5]]);
+    expect(out[0]!.message).toContain("`gemini-99-unknown`");
+  });
+
+  it("ignores the google-gemini provider kind and gemini-* allowlist globs", async () => {
+    expect(
+      await scan({
+        "docs/a.md": md(["provider: google-gemini", 'gemini({ defaultModel: "gemini-4-hydrogen", allow: ["gemini-*"] })']),
+      }),
+    ).toEqual([]);
+  });
+
+  it("excludes sentence punctuation following a Gemini ID", async () => {
+    expect(await scan({ "docs/a.md": md(["Use gemini-3.5-flash."]) })).toEqual([]);
+  });
+});
+
 describe("model-ids gate", () => {
   it("flags a deprecated ID in prose with its replacement", async () => {
     const out = await scan({ "docs/a.md": md(["# AI", "", "Use gpt-4o-mini for cheap calls."]) });

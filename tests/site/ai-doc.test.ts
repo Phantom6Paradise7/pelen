@@ -33,6 +33,34 @@ describe("AI router docs: Cloudflare Workers", () => {
   });
 });
 
+describe("AI router docs: Google Gemini", () => {
+  it("documents the native gemini() provider, its provider kind, models and schema support", () => {
+    for (const needle of [
+      "gemini(",
+      "google-gemini",
+      "gemini-4-hydrogen",
+      "responseJsonSchema",
+      "RouterConfig.pricing",
+    ]) {
+      expect(doc, `site/content/ai.md should mention ${needle}`).toContain(needle);
+    }
+  });
+
+  it("documents the Gemini credential precedence and Credential Source fallback", () => {
+    expect(doc).toContain("GEMINI_API_KEY");
+    expect(doc).toContain("GOOGLE_API_KEY");
+    expect(doc).toContain("credentialSource");
+    expect(doc.indexOf("GEMINI_API_KEY"), "GEMINI_API_KEY is checked before GOOGLE_API_KEY").toBeLessThan(
+      doc.indexOf("GOOGLE_API_KEY"),
+    );
+  });
+
+  it("teaches header-based API-key auth and never a ?key= query parameter", () => {
+    expect(doc).toContain("x-goog-api-key");
+    expect(doc).not.toContain("?key=");
+  });
+});
+
 describe("Key resolution wording", () => {
   const sources = {
     "site/content/index.md": readFileSync(resolve(root, "site/content/index.md"), "utf8"),
