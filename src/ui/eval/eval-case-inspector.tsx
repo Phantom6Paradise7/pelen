@@ -574,18 +574,10 @@ export function EvalCaseInspector(props: EvalCaseInspectorProps): JSX.Element {
                         {`Max latency: ${formatLatency(expected().maxLatencyMs)}`}
                       </Badge>
                     </Show>
-                    <Show
-                      when={
-                        isUsableNonNegative(expected().maxCostUsd)
-                          ? expected().maxCostUsd
-                          : undefined
-                      }
-                    >
-                      {(maxCost) => (
-                        <Badge variant="outline" class="font-mono tabular-nums">
-                          {`Max cost: ${formatCostUsd(maxCost())}`}
-                        </Badge>
-                      )}
+                    <Show when={isUsableNonNegative(expected().maxCostUsd)}>
+                      <Badge variant="outline" class="font-mono tabular-nums">
+                        {`Max cost: ${formatCostUsd(expected().maxCostUsd)}`}
+                      </Badge>
                     </Show>
                   </div>
                 </div>

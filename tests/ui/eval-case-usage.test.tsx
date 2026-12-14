@@ -1,8 +1,25 @@
 import { render } from "@solidjs/testing-library";
 import { describe, expect, it } from "vitest";
-import type { EvalCaseResult, EvalScorerResult, EvalTargetOutput } from "../../src/eval/index.js";
+import type {
+  EvalCase,
+  EvalCaseResult,
+  EvalScorerResult,
+  EvalTargetOutput,
+} from "../../src/eval/index.js";
 import { formatTokenCount } from "../../src/ui/ai/format-usage.js";
 import { EvalCaseInspector } from "../../src/ui/eval/eval-case-inspector.js";
+
+function evalCaseWithExpected(expected: EvalCase["expected"]): EvalCase {
+  return {
+    id: "case-1",
+    datasetId: "ds-1",
+    input: { prompt: "hi" },
+    expected,
+    tags: [],
+    createdAt: "2026-12-14T00:00:00.000Z",
+    updatedAt: "2026-12-14T00:00:00.000Z",
+  };
+}
 
 function caseResult(
   output: EvalTargetOutput,
@@ -94,6 +111,26 @@ describe("EvalCaseInspector issue #54", () => {
     const header = caseHeader(container);
     expect(usageText(header)).toContain("$0.00");
     expectTokens(header, 0);
+  });
+
+  it("renders Max cost: $0.00 when expected.maxCostUsd is zero and hides invalid values", () => {
+    const zero = render(() => (
+      <EvalCaseInspector evalCase={evalCaseWithExpected({ maxCostUsd: 0 })} />
+    ));
+    expect(zero.container.textContent).toContain("Max cost: $0.00");
+    zero.unmount();
+
+    const nan = render(() => (
+      <EvalCaseInspector evalCase={evalCaseWithExpected({ maxCostUsd: Number.NaN })} />
+    ));
+    expect(nan.container.textContent).not.toContain("Max cost:");
+    nan.unmount();
+
+    const negative = render(() => (
+      <EvalCaseInspector evalCase={evalCaseWithExpected({ maxCostUsd: -1 })} />
+    ));
+    expect(negative.container.textContent).not.toContain("Max cost:");
+    negative.unmount();
   });
 });
 
