@@ -1,7 +1,14 @@
 import { PelenError } from "../errors.js";
-import type { StreamEvent, ToolCall } from "../types.js";
+import type {
+  GeminiToolCallMetadata,
+  StreamEvent,
+  ToolCall,
+  ToolCallProviderMetadata,
+} from "../types.js";
 
-export type ToolCallDelta = Extract<StreamEvent, { type: "tool-call-delta" }>;
+export type ToolCallDelta = Extract<StreamEvent, { type: "tool-call-delta" }> & {
+  readonly providerMetadata?: ToolCallProviderMetadata;
+};
 
 export interface ToolCallAssembler {
   push(delta: ToolCallDelta): void;
@@ -12,6 +19,47 @@ interface PendingToolCall {
   id: string;
   name: string;
   arguments: string;
+  providerMetadata?: ToolCallProviderMetadata;
+}
+
+function mergeProviderMetadata(
+  existing: ToolCallProviderMetadata | undefined,
+  incoming: ToolCallProviderMetadata | undefined,
+): ToolCallProviderMetadata | undefined {
+  if (incoming === undefined) {
+    return existing;
+  }
+
+  const incomingGemini = incoming.gemini;
+  if (incomingGemini === undefined) {
+    return existing;
+  }
+
+  const existingGemini = existing?.gemini;
+  const mergedGemini: GeminiToolCallMetadata = {
+    ...(existingGemini?.wireId !== undefined ? { wireId: existingGemini.wireId } : {}),
+    ...(existingGemini?.thoughtSignature !== undefined
+      ? { thoughtSignature: existingGemini.thoughtSignature }
+      : {}),
+    ...(incomingGemini.wireId !== undefined ? { wireId: incomingGemini.wireId } : {}),
+    ...(incomingGemini.thoughtSignature !== undefined
+      ? { thoughtSignature: incomingGemini.thoughtSignature }
+      : {}),
+  };
+
+  if (Object.keys(mergedGemini).length === 0) {
+    return existing;
+  }
+
+  return { gemini: mergedGemini };
+}
+
+function cloneProviderMetadata(
+  metadata: ToolCallProviderMetadata,
+): ToolCallProviderMetadata {
+  return {
+    ...(metadata.gemini !== undefined ? { gemini: { ...metadata.gemini } } : {}),
+  };
 }
 
 export function createToolCallAssembler(): ToolCallAssembler {
@@ -47,6 +95,13 @@ export function createToolCallAssembler(): ToolCallAssembler {
       if (delta.argumentsDelta !== undefined) {
         entry.arguments += delta.argumentsDelta;
       }
+
+      if (delta.providerMetadata !== undefined) {
+        entry.providerMetadata = mergeProviderMetadata(
+          entry.providerMetadata,
+          delta.providerMetadata,
+        );
+      }
     },
 
     finish(): readonly ToolCall[] {
@@ -72,6 +127,9 @@ export function createToolCallAssembler(): ToolCallAssembler {
           id: entry.id,
           name: entry.name,
           arguments: entry.arguments,
+          ...(entry.providerMetadata !== undefined
+            ? { providerMetadata: cloneProviderMetadata(entry.providerMetadata) }
+            : {}),
         });
       }
 
