@@ -6,6 +6,8 @@ import type {
   AiProviderModels,
   AiSettingsSnapshot,
   ChatRequest,
+  UsageSnapshot,
+  UsageSnapshotQuery,
 } from "../chat/index.js";
 import type {
   EvalBaselineComparison,
@@ -112,6 +114,18 @@ export interface AiSettingsTrpcClientLike {
         /** Refreshes live model discovery for `input.provider` and resolves to {@link AiProviderModels}. */
         mutate(input: { provider: string }, opts?: TrpcCallOptions): Promise<AiProviderModels>;
       };
+    };
+  };
+}
+
+/** Structural shape of a tRPC client exposing the `usage.get` procedure. */
+export interface UsageTrpcClientLike {
+  /** Usage reporting sub-client. */
+  usage: {
+    /** Query procedure reading a validated Usage Snapshot. */
+    get: {
+      /** Resolves to a {@link UsageSnapshot} matching `input`. */
+      query(input?: UsageSnapshotQuery, opts?: TrpcCallOptions): Promise<UsageSnapshot>;
     };
   };
 }

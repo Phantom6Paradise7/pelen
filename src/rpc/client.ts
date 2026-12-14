@@ -11,6 +11,7 @@ import {
 import type { AnyTRPCRouter } from "@trpc/server";
 import {
   isChatEvent,
+  isUsageSnapshot,
   type AiLadderWrite,
   type AiModelOverride,
   type AiSettingsClient,
@@ -18,6 +19,9 @@ import {
   type ChatEvent,
   type ChatRequest,
   type ChatTransport,
+  type UsageClient,
+  type UsageSnapshot,
+  type UsageSnapshotQuery,
 } from "../chat/index.js";
 import {
   isEvalEvent,
@@ -47,7 +51,9 @@ import type {
   EvalTrpcClientLike,
   PelenRouter,
   SystemTelemetryTrpcClientLike,
+  UsageTrpcClientLike,
 } from "./types.js";
+import { UsageSnapshotSchema } from "./usage-schemas.js";
 
 export { zodStructuredSchema } from "./structured.js";
 
@@ -360,6 +366,44 @@ export function trpcAiSettingsClient(client: AiSettingsTrpcClientLike): AiSettin
   }
 
   return result;
+}
+
+/**
+ * Adapts a tRPC client's `usage.get` procedure into a {@link UsageClient}.
+ *
+ * Forwards the optional {@link UsageSnapshotQuery} and `AbortSignal`, and validates the returned
+ * payload with {@link UsageSnapshotSchema} and `isUsageSnapshot`.
+ *
+ * @param client - tRPC client exposing `usage.get`, usually from {@link createPelenClient}.
+ * @returns A Usage Client backed by tRPC.
+ * @remarks Server and transport errors reject unchanged. Rejects with an `Error` if the
+ * underlying client returns a payload that fails Usage Snapshot validation.
+ * @example
+ * ```ts
+ * import { trpcUsageClient } from "@pelen/kit/rpc";
+ * import type { UsageTrpcClientLike } from "@pelen/kit/rpc";
+ *
+ * declare const client: UsageTrpcClientLike;
+ *
+ * const usage = trpcUsageClient(client);
+ * const snapshot = await usage.get({ scope: "chat" });
+ * console.log(snapshot.totals.estimatedCostUsd);
+ * ```
+ */
+export function trpcUsageClient(client: UsageTrpcClientLike): UsageClient {
+  return {
+    async get(
+      query?: UsageSnapshotQuery,
+      options?: { signal?: AbortSignal },
+    ): Promise<UsageSnapshot> {
+      const callOpts = options?.signal !== undefined ? { signal: options.signal } : undefined;
+      const snapshot = await client.usage.get.query(query, callOpts);
+      if (!UsageSnapshotSchema.safeParse(snapshot).success || !isUsageSnapshot(snapshot)) {
+        throw new Error("Invalid usage snapshot payload");
+      }
+      return snapshot;
+    },
+  };
 }
 
 /**

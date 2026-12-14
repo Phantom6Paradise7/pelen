@@ -11,6 +11,8 @@ export interface PelenRouterSubRouters {
   system?: AnyTRPCRouter | TRPCRouterRecord;
   /** Eval RPC Router mounted at `eval`, usually from {@link createEvalTrpcRouter}. */
   eval?: AnyTRPCRouter | TRPCRouterRecord;
+  /** Usage reporting RPC Router mounted at `usage`, usually from {@link createUsageTrpcRouter}. */
+  usage?: AnyTRPCRouter | TRPCRouterRecord;
 }
 
 type IsGenericRecord<T> = Record<string, unknown> extends T ? true : false;
@@ -30,10 +32,13 @@ type NarrowContext<A, B> = IsGenericRecord<A> extends true
 type InferPelenContext<T extends PelenRouterSubRouters> = PelenTrpcContext<
   NarrowContext<
     NarrowContext<
-      NarrowContext<SubRouterContext<T["chat"]>, SubRouterContext<T["aiSettings"]>>,
-      SubRouterContext<T["system"]>
+      NarrowContext<
+        NarrowContext<SubRouterContext<T["chat"]>, SubRouterContext<T["aiSettings"]>>,
+        SubRouterContext<T["system"]>
+      >,
+      SubRouterContext<T["eval"]>
     >,
-    SubRouterContext<T["eval"]>
+    SubRouterContext<T["usage"]>
   >
 >;
 
@@ -42,8 +47,8 @@ type PresentSubRouters<T extends PelenRouterSubRouters> = {
 };
 
 /**
- * Composes optional `chat`, `aiSettings`, `system` and `eval` sub-routers into one root RPC
- * Router with pelen's sanitized error formatter.
+ * Composes optional `chat`, `aiSettings`, `system`, `eval` and `usage` sub-routers into one root
+ * RPC Router with pelen's sanitized error formatter.
  *
  * The request context type is inferred from the sub-routers' contexts.
  *
@@ -91,6 +96,9 @@ export function createPelenRouter<TRouters extends PelenRouterSubRouters>(
   }
   if (routers.eval !== undefined) {
     record.eval = routers.eval;
+  }
+  if (routers.usage !== undefined) {
+    record.usage = routers.usage;
   }
 
   return t.router(record as PresentSubRouters<TRouters>);

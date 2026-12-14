@@ -24,12 +24,14 @@ import {
   type ChatEvent,
   type ChatRequest,
   type ChatSessionSummary,
+  type ChatUsage,
   type CustomPart,
   type MediaPart,
   type ReasoningPart,
   type StoredChatMessage,
   type TextPart,
   type ToolPart,
+  type UiMessage,
   type UiMessagePart,
 } from "../chat/index.js";
 
@@ -262,11 +264,39 @@ const ChatRouteInfoSchema = z.object({
   model: z.string().min(1).max(MAX_ID_LEN),
 });
 
-const ChatUsageSchema = z.object({
+/** Zod v4 schema for a {@link ChatUsage} payload with finite non-negative token counts and estimated cost. */
+export const ChatUsageSchema = z.object({
   inputTokens: z.number().finite().nonnegative().optional(),
   outputTokens: z.number().finite().nonnegative().optional(),
   totalTokens: z.number().finite().nonnegative().optional(),
+  cachedInputTokens: z.number().finite().nonnegative().optional(),
+  estimatedCostUsd: z.number().finite().nonnegative().optional(),
+  costIncomplete: z.boolean().optional(),
+}) satisfies z.ZodType<ChatUsage>;
+
+const UiMessageErrorSchema = z.object({
+  code: ChatErrorCodeSchema,
+  message: z.string().max(2_000),
+  retryable: z.boolean(),
 });
+
+/**
+ * Zod v4 schema for a {@link UiMessage}, including content parts, attachments, error details,
+ * token usage and route metadata.
+ */
+export const UiMessageSchema = z.object({
+  id: boundedId,
+  role: z.enum(["user", "assistant"]),
+  parts: displayPartsSchema,
+  attachments: z.array(ChatAttachmentRefSchema).max(MAX_ATTACHMENTS).optional(),
+  status: z.enum(["streaming", "done", "aborted", "error"]),
+  error: UiMessageErrorSchema.optional(),
+  createdAt: z.number().finite(),
+  usage: ChatUsageSchema.optional(),
+  route: ChatRouteInfoSchema.optional(),
+}) satisfies z.ZodType<UiMessage> & {
+  readonly shape: Record<keyof UiMessage, z.ZodType>;
+};
 
 const BuiltInChatEventSchema = z.discriminatedUnion("type", [
   z.object({
@@ -356,6 +386,7 @@ export const ChatSessionSummarySchema = z.object({
   title: z.string().max(MAX_SHORT_TEXT_LEN),
   updatedAt: z.number().finite(),
   messageCount: z.number().int().nonnegative(),
+  usage: ChatUsageSchema.optional(),
 }) satisfies z.ZodType<ChatSessionSummary>;
 
 const StoredToolCallSchema = z.object({

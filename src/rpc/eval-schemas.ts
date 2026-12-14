@@ -37,6 +37,7 @@ import {
   type EvalTraceArtifact,
   type EvalTraceSpan,
   type EvalTransitionArtifact,
+  type EvalUsageMetrics,
   type EvalVideoArtifact,
   type WilsonInterval,
 } from "../eval/index.js";
@@ -326,6 +327,15 @@ export const EvalScorerSpecSchema = z.object({
   updatedAt: isoTimestampSchema.optional(),
 }) satisfies z.ZodType<EvalScorerSpec>;
 
+/** Zod v4 schema for {@link EvalUsageMetrics}, with finite non-negative token counts and estimated cost. */
+export const EvalUsageMetricsSchema = z.strictObject({
+  inputTokens: z.number().finite().nonnegative().optional(),
+  outputTokens: z.number().finite().nonnegative().optional(),
+  cachedInputTokens: z.number().finite().nonnegative().optional(),
+  costUsd: z.number().finite().nonnegative().optional(),
+  costIncomplete: z.boolean().optional(),
+}) satisfies z.ZodType<EvalUsageMetrics>;
+
 const EvalScorerPanelVoteSchema = z.object({
   provider: z.string().min(1).max(MAX_EXTERNAL_ID_LEN),
   model: z.string().min(1).max(MAX_EXTERNAL_ID_LEN),
@@ -350,6 +360,7 @@ export const EvalScorerResultSchema = z.object({
   panelSpread: z.number().finite().nonnegative().optional(),
   panelAgreement: unitScoreSchema.optional(),
   details: metadataRecordSchema.optional(),
+  usage: EvalUsageMetricsSchema.optional(),
   metadata: metadataRecordSchema.optional(),
 }) satisfies z.ZodType<EvalScorerResult>;
 
@@ -382,6 +393,7 @@ export const EvalTargetOutputSchema = z.object({
   latencyMs: z.number().finite().nonnegative(),
   inputTokens: z.number().finite().nonnegative().optional(),
   outputTokens: z.number().finite().nonnegative().optional(),
+  cachedInputTokens: z.number().finite().nonnegative().optional(),
   costUsd: z.number().finite().nonnegative().optional(),
   provider: z.string().max(MAX_EXTERNAL_ID_LEN).optional(),
   model: z.string().max(MAX_EXTERNAL_ID_LEN).optional(),
@@ -451,6 +463,8 @@ export const EvalRunMetricsSchema = z.object({
     total: z.number().finite().nonnegative(),
   }),
   costUsd: z.number().finite().nonnegative(),
+  scorerUsage: EvalUsageMetricsSchema.optional(),
+  combinedUsage: EvalUsageMetricsSchema.optional(),
   byScorer: z.record(z.string().max(MAX_EXTERNAL_ID_LEN), EvalScorerMetricSummarySchema),
 }) satisfies z.ZodType<EvalRunMetrics>;
 

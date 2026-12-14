@@ -1,7 +1,7 @@
 /**
  * Isomorphic RPC client: Zod v4 protocol schemas, the typed tRPC client factory
  * `createPelenClient`, and adapters turning a tRPC client into Chat Transport, AI Settings,
- * System Telemetry and Eval clients.
+ * Usage, System Telemetry and Eval clients.
  *
  * @remarks Requires the Optional Peers `zod` and `@trpc/client` (plus `@trpc/server` for types).
  * Contains no server or Node-only code.
@@ -23,13 +23,23 @@ export {
   ChatEventSchema,
   ChatRequestSchema,
   ChatSessionSummarySchema,
+  ChatUsageSchema,
   CustomPartSchema,
   MediaPartSchema,
   StoredChatMessageSchema,
   SystemSnapshotSchema,
   ThemeIdSchema,
   UiMessagePartSchema,
+  UiMessageSchema,
 } from "./schemas.js";
+export {
+  UsageSnapshotBudgetSchema,
+  UsageSnapshotCapSchema,
+  UsageSnapshotQuerySchema,
+  UsageSnapshotRowSchema,
+  UsageSnapshotSchema,
+  UsageSnapshotTotalsSchema,
+} from "./usage-schemas.js";
 export {
   EvalArtifactSchema,
   EvalCaseDraftSchema,
@@ -72,6 +82,7 @@ export {
   EvalTraceSpanSchema,
   EvalUpdateDatasetInputSchema,
   EvalUpsertCasesInputSchema,
+  EvalUsageMetricsSchema,
 } from "./eval-schemas.js";
 export {
   createPelenClient,
@@ -79,6 +90,7 @@ export {
   trpcChatTransport,
   trpcEvalClient,
   trpcSystemTelemetryClient,
+  trpcUsageClient,
   zodStructuredSchema,
   type CreatePelenClientOptions,
 } from "./client.js";
@@ -91,5 +103,6 @@ export type {
   PelenRouter,
   SystemTelemetryTrpcClientLike,
   TrpcCallOptions,
+  UsageTrpcClientLike,
   ZodStructuredSchema,
 } from "./types.js";
